@@ -5,16 +5,24 @@ import { addDays, parseDate } from '../../repeat-week/utils/weeks';
 import { formatLocalDate } from '../../slot-setup/utils/slotSetup.utils';
 import { useDayMenus } from '../hooks/useDayMenus';
 import type { DaySlot } from '../types/slotMenus.types';
-import { slotHasStarted } from '../utils/menuWindow';
+import { hutToday, slotHasStarted } from '../utils/menuWindow';
 import { SlotMenuCard, type CardMode } from './SlotMenuCard';
 
+// The card being edited: a slot is identified by its day and start time
 interface OpenCard {
+  date: string;
   startTime: string;
   mode: Exclude<CardMode, null>;
 }
 
 const longDate = (date: string): string =>
   parseDate(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+const shortDate = (date: string): string =>
+  parseDate(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+const isSameSlot = (card: OpenCard, slot: Pick<DaySlot, 'date' | 'startTime'>): boolean =>
+  card.date === slot.date && card.startTime === slot.startTime;
 
 const navButton =
   'p-2.5 rounded-xl border border-[#EFEADF] bg-white text-[#3C4A47] hover:bg-[#EFE4D2] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
@@ -24,8 +32,9 @@ export const MenusBoard: React.FC = () => {
   const [open, setOpen] = useState<OpenCard | null>(null);
   const [toast, setToast] = useState<{ title: string; text: string } | null>(null);
 
-  // Days in the past cannot be chosen: their slots have started and their menus stay as they were
-  const today = formatLocalDate(now);
+  // Days in the past cannot be chosen: their slots have started and their menus stay as they were.
+  // "Today" is the day at the hut, not the day of the employee's computer.
+  const today = hutToday(now);
 
   // The confirmation stays on screen wherever the page is scrolled, then goes away
   useEffect(() => {
@@ -46,12 +55,13 @@ export const MenusBoard: React.FC = () => {
   const saveMenu = async (slot: DaySlot, menu: string | null): Promise<string | null> => {
     const message = await updateMenu(slot, menu);
     if (message === null) {
-      setOpen(null);
-      const time = `${slot.startTime} - ${slot.endTime}`;
+      // Close only the editor that started this save: the user may have moved to another day or card meanwhile
+      setOpen((current) => (current && isSameSlot(current, slot) ? null : current));
+      const when = `${slot.startTime} - ${slot.endTime} slot of ${shortDate(slot.date)}`;
       setToast(
         menu === null
-          ? { title: 'Menu removed', text: `The ${time} slot has no menu now.` }
-          : { title: 'Menu saved', text: `The menu of the ${time} slot was saved.` },
+          ? { title: 'Menu removed', text: `The ${when} has no menu now.` }
+          : { title: 'Menu saved', text: `The menu of the ${when} was saved.` },
       );
     }
     return message;
@@ -152,10 +162,10 @@ export const MenusBoard: React.FC = () => {
               key={slot.startTime}
               slot={slot}
               started={slotHasStarted(slot, now)}
-              mode={open?.startTime === slot.startTime ? open.mode : null}
-              blocked={open !== null && open.startTime !== slot.startTime}
-              onEdit={() => setOpen({ startTime: slot.startTime, mode: 'edit' })}
-              onAskRemove={() => setOpen({ startTime: slot.startTime, mode: 'remove' })}
+              mode={open && isSameSlot(open, slot) ? open.mode : null}
+              blocked={open !== null && !isSameSlot(open, slot)}
+              onEdit={() => setOpen({ date: slot.date, startTime: slot.startTime, mode: 'edit' })}
+              onAskRemove={() => setOpen({ date: slot.date, startTime: slot.startTime, mode: 'remove' })}
               onClose={() => setOpen(null)}
               onSave={(menu) => saveMenu(slot, menu)}
               onConfirmRemove={() => saveMenu(slot, null)}

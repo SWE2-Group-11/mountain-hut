@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../../api/client';
-import { formatLocalDate } from '../../slot-setup/utils/slotSetup.utils';
 import { fetchDaySlots, saveSlotMenu } from '../api/slotMenusApi';
 import type { DaySlot } from '../types/slotMenus.types';
-import { slotHasStarted } from '../utils/menuWindow';
+import { hutToday, slotHasStarted } from '../utils/menuWindow';
 
 const TICK_MS = 30_000;
 
@@ -19,7 +18,7 @@ const errorText = (err: unknown): string => {
 
 // The slots of one day with their menus, and the changes of a menu
 export function useDayMenus() {
-  const [date, setDate] = useState(() => formatLocalDate(new Date()));
+  const [date, setDate] = useState(() => hutToday());
   const [slots, setSlots] = useState<DaySlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,11 +57,15 @@ export function useDayMenus() {
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   // Changes the menu of this slot only (null removes it). Answers with an error message, or null when saved.
+  // A slot is identified by its date and start time: if the day was changed while the save was pending,
+  // the answer cannot touch a slot of another day.
   const updateMenu = async (slot: DaySlot, menu: string | null): Promise<string | null> => {
     if (slotHasStarted(slot)) return 'This slot has already started: its menu can no longer be changed.';
     try {
       const saved = await saveSlotMenu(slot.date, slot.startTime, menu);
-      setSlots((prev) => prev.map((s) => (s.startTime === slot.startTime ? { ...s, menu: saved } : s)));
+      setSlots((prev) =>
+        prev.map((s) => (s.date === slot.date && s.startTime === slot.startTime ? { ...s, menu: saved } : s)),
+      );
       return null;
     } catch (err) {
       return errorText(err);
