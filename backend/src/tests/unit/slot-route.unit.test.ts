@@ -3,6 +3,7 @@ import express from "express";
 import request from "supertest";
 import slotRouter from "../../routes/slot-route";
 import { createSlot, getConfigurations, getSlots } from "../../controllers/slot-controller";
+import { defineMenu, getReusableMenus } from "../../controllers/slot-menu-controller";
 import { repeatWeeklySchedule } from "../../controllers/weekly-schedule-controller";
 import { sendAppError } from "../../services/error-service";
 import { BadRequestError } from "../../models/errors/badrequest-error";
@@ -19,6 +20,10 @@ vi.mock("../../controllers/slot-controller", () => ({
 }));
 vi.mock("../../controllers/weekly-schedule-controller", () => ({
     repeatWeeklySchedule: vi.fn(),
+}));
+vi.mock("../../controllers/slot-menu-controller", () => ({
+    defineMenu: vi.fn(),
+    getReusableMenus: vi.fn(),
 }));
 
 // Stand-in for the role check: it answers 401/403 like the real one and records the roles each protected route asks for.
@@ -46,6 +51,8 @@ vi.mock("../../services/auth-service", () => ({
 const URL = "/slots";
 const CONFIGURATIONS_URL = `${URL}/configurations`;
 const COPY_WEEK_URL = `${URL}/copy-week`;
+const MENU_URL = `${URL}/menu`;
+const MENUS_URL = `${URL}/menus`;
 const DAY = "2030-06-15";
 const SLOTS: SlotDTO[] = [
     { date: DAY, start_time: "12:00", duration: 60, total_seats: 16, available_seats: 7, menu: "**Lunch**\n- Soup" },
@@ -167,7 +174,7 @@ describe("GET /slots — route", () => {
 });
 
 describe("slot-route — role guards", () => {
-    it("protects the configurations, the creation of a slot and the copy of a week with employee and warden", () => {
+    it("protects the staff routes with employee and warden roles", () => {
         expect(auth.guards).toEqual([
             ["employee", "warden"],
             ["employee", "warden"],
@@ -579,5 +586,85 @@ describe("POST /slots/copy-week — route", () => {
                 log.mockRestore();
             }
         });
+    });
+});
+
+const MENU = "  **Lunch**\n- Soup\n";
+const SLOT_KEY = { date: DAY, startTime: "12:00" };
+const REJECTED_MENU_REQUESTS = [
+    { role: null, status: 401, name: "UnauthorizedError" },
+    { role: "hiker", status: 403, name: "ForbiddenError" },
+    { role: "employee", status: 400, name: "BadRequestError" },
+];
+
+describe("GET /slots/menus — route", () => {
+    it.each([
+        { role: "employee", query: {}, parsed: { limit: 20 }, menus: [] },
+        {
+            role: "warden",
+            query: { from: "2030-06-01", to: "2030-06-30", limit: "5" },
+            parsed: { from: "2030-06-01", to: "2030-06-30", limit: 5 },
+            menus: [MENU, "**Dinner**"],
+        },
+    ])("passes the parsed query and returns the controller result for a $role", async ({ role, query, parsed, menus }) => {
+        actingAs(role);
+        vi.mocked(getReusableMenus).mockReturnValue(menus);
+
+        const res = await request(app).get(MENUS_URL).query(query);
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual(menus);
+        expect(getReusableMenus).toHaveBeenCalledExactlyOnceWith(parsed);
+    });
+
+    it.each(REJECTED_MENU_REQUESTS)("answers $status and skips the controller for an invalid query ($role)", async ({ role, status, name }) => {
+        actingAs(role);
+
+        const res = await request(app).get(MENUS_URL).query({ limit: 0 });
+
+        expect(res.status).toBe(status);
+        expect(res.body).toMatchObject({ code: status, name });
+        expect(getReusableMenus).not.toHaveBeenCalled();
+    });
+});
+
+describe("PUT /slots/menu — route", () => {
+    it.each([
+        { role: "employee", menu: MENU, storedMenu: "**Saved lunch**" },
+        { role: "warden", menu: null, storedMenu: null },
+    ])("passes the validated body and returns the controller result for a $role", async ({ role, menu, storedMenu }) => {
+        actingAs(role);
+        const body = { ...SLOT_KEY, menu };
+        const result = { ...SLOT_KEY, menu: storedMenu };
+        vi.mocked(defineMenu).mockReturnValue(result);
+
+        const res = await request(app).put(MENU_URL).send({ ...body, extra: "ignored" });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual(result);
+        expect(defineMenu).toHaveBeenCalledExactlyOnceWith(body);
+    });
+
+    it.each(REJECTED_MENU_REQUESTS)("answers $status and skips the controller for an invalid body ($role)", async ({ role, status, name }) => {
+        actingAs(role);
+
+        const res = await request(app).put(MENU_URL).send(SLOT_KEY);
+
+        expect(res.status).toBe(status);
+        expect(res.body).toMatchObject({ code: status, name });
+        expect(defineMenu).not.toHaveBeenCalled();
+    });
+
+    it("answers 404 when the controller cannot find the slot", async () => {
+        actingAs("employee");
+        const error = new NotFoundError("Slot not found");
+        vi.mocked(defineMenu).mockImplementation(() => {
+            throw error;
+        });
+
+        const res = await request(app).put(MENU_URL).send({ ...SLOT_KEY, menu: MENU });
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ code: 404, name: error.name, message: error.message });
     });
 });
