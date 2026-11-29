@@ -68,7 +68,7 @@ export const MenusBoard: React.FC = () => {
   };
 
   return (
-    <div className="w-full max-w-4xl space-y-6">
+    <div className="w-full space-y-6">
       {toast && (
         <div
           role="status"
