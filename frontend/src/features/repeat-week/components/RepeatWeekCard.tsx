@@ -68,7 +68,7 @@ export const RepeatWeekCard: React.FC = () => {
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="w-full max-w-3xl bg-white rounded-[32px] p-6 sm:p-8 md:p-10 shadow-xl border border-[#EFEADF] space-y-8"
+     className="w-full bg-white rounded-[32px] p-6 sm:p-8 md:p-10 shadow-xl border border-[#EFEADF] space-y-8"
     >
       {/* CONFIRMATION: visible without scrolling, closes by itself */}
       {result && (
