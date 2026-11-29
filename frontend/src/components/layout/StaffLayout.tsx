@@ -72,12 +72,15 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({ title, subtitle, child
           ))}
         </nav>
 
-        <main className="flex-1 min-w-0 px-4 md:px-8 py-8 space-y-6">
-          <div>
-            <h1 className="text-3xl font-serif font-bold text-[#1C2826]">{title}</h1>
-            {subtitle && <p className="text-sm text-[#5A6865] mt-1">{subtitle}</p>}
+             <main className="flex-1 min-w-0 px-4 md:px-8 py-8">
+          {/* One centered column for the title and the page: every staff page lines up the same way */}
+          <div className="mx-auto w-full max-w-5xl space-y-6">
+            <div>
+              <h1 className="text-3xl font-serif font-bold text-[#1C2826]">{title}</h1>
+              {subtitle && <p className="text-sm text-[#5A6865] mt-1">{subtitle}</p>}
+            </div>
+            {children}
           </div>
-          {children}
         </main>
       </div>
     </div>
