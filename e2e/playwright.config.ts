@@ -9,8 +9,8 @@ const testEnv = parseEnv(readFileSync(path.join(__dirname, '../backend/src/tests
 export default defineConfig({
   testDir: './tests',
   globalTeardown: './global-teardown.ts',
-  fullyParallel: false,
-  workers: 1,
+  // Every spec works on its own days and data (see tests/helpers.ts), so tests run in parallel on the shared backend
+  fullyParallel: true,
   retries: 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
