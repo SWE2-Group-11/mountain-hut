@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
 import { db } from "../../database/database";
@@ -6,6 +6,8 @@ import {
     resetTestDatabase, dayFromToday, loginAs, createHikerWithoutBookings,
     MARIO, EMPLOYEE, NEW_HIKER,
 } from "../helpers";
+
+vi.mock("../../notifications/initial-password", () => ({ notifyInitialPassword: vi.fn() }));
 
 /*
  * MH-07 Hiker search - integration tests.

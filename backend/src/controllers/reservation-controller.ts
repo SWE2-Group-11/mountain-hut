@@ -13,7 +13,6 @@ import { replaceRequirements } from "../dao/dietary-requirement-dao";
 import { inTransaction } from "../database/database";
 import {
     CreateReservationRequestDTO,
-    CreateReservationResponseDTO,
     ReservationWithMenuResponseDTO,
     UpdateReservationRequestDTO,
     UpdateReservationResponseDTO,
@@ -30,8 +29,8 @@ import {
 import { isBookingOpen, isChangeOpen } from "../domain/booking-rules";
 import { BOOKING_CUTOFF_HOURS, HUT_TIMEZONE, CHANGE_BOOKING_CUTOFF_HOURS } from "../config/config";
 import { notifyBookingCreated } from "../notifications/booking-confirmation";
-
-import { randomBytes } from "node:crypto";
+import { notifyInitialPassword } from "../notifications/initial-password";
+import { generateInitialPassword } from "../services/password-service";
 import { DateTime } from "luxon";
 import type {
     CreateStaffReservationRequestDTO,
@@ -176,7 +175,7 @@ export const createStaffReservation = (
         }
 
         case "registered": {
-            initialPassword = randomBytes(18).toString("base64url");
+            initialPassword = generateInitialPassword();
 
             const account = createHikerAccount({
                 full_name: customer.fullname,
@@ -215,6 +214,10 @@ export const createStaffReservation = (
     if (!result) {
         // Throwing also rolls back a newly created account.
         throw new ConflictError( "The requested capacity is no longer available");
+    }
+
+    if (initialPassword !== undefined && customer.mode === "registered") {
+        void notifyInitialPassword({ email: customer.email, full_name: customer.fullname }, initialPassword);
     }
 
     return {
