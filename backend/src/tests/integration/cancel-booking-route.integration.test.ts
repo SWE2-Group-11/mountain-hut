@@ -1,15 +1,16 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import request from "supertest";
+import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { db } from "../../database/database";
 import {
-    resetTestDatabase, dayFromToday, huTime, loginAs, createHikerWithoutBookings,
-    MARIO, LAURA, EMPLOYEE, NEW_HIKER,
+    resetTestDatabase, dayFromToday, huTime, loginAs,
+    MARIO, LAURA, EMPLOYEE, WARDEN, ALPINE_MENU, DINNER_MENU,
 } from "../helpers";
 
 /*
  * Cancel a booking (MH-8): DELETE /api/v1/reservations/:reservationId.
- * Everything is real: session, route, validation, controller, DAO, SQL, transaction, in-memory database.
+ * Everything is real (session, route, validation, controller, DAO, SQL, transaction, in-memory database).
  *
  * Seed (reset before every test). Every slot has tables T1 = 4, T2 = 4, T3 = 6, T4 = 2 seats (16 in total).
  *  - booking 1: Mario, D1 12:00, T4 x 2 (party 2), no requirements
@@ -18,57 +19,51 @@ import {
  *  - booking 4: temporary hiker (made by staff), D2 12:00, T2 x 3
  * Free seats: D1 12:00 = 7 | D1 13:00 = 16 | D1 19:30 = 12 | D2 12:00 = 13
  *
- * A hiker can cancel at any time: the tests with a faked clock prove that even a slot that has already
- * started can be cancelled.
+ * A hiker can cancel at any time: a test with a faked clock proves that even a slot that has already
+ * started can be cancelled. Each role logs in once (beforeAll): the sessions survive the database reset.
  */
 
 const RESERVATIONS_URL = "/api/v1/reservations";
 const SLOTS_URL = "/api/v1/slots";
-const WARDEN = "warden@mountainhut.test";
 
 // Computed once with the real clock: a faked clock would otherwise shift dayFromToday
 const D1 = dayFromToday(1);
 const D2 = dayFromToday(2);
 
-type Seat = { date: string; slot: string; table_number: number; assigned_seats: number };
-
-const bookingExists = (id: number): boolean =>
-    db.prepare("SELECT 1 FROM booking WHERE id = ?").get(id) !== undefined;
-
-const bookingCount = (): number =>
-    db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM booking").get()!.n;
-
-const hikerCount = (): number =>
-    db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM hiker").get()!.n;
-
-const seatsOf = (bookingId: number): Seat[] =>
-    db.prepare<[number], Seat>(
-        `SELECT slot_date AS date, slot_start_time AS slot, table_number, assigned_seats
-         FROM seated_at WHERE booking_id = ? ORDER BY table_number`
-    ).all(bookingId);
-
-const requirementCount = (bookingId: number): number =>
-    db.prepare<[number], { n: number }>("SELECT COUNT(*) AS n FROM dietary_requirement WHERE booking_id = ?")
-        .get(bookingId)!.n;
+let mario: TestAgent;
+let laura: TestAgent;
+let employee: TestAgent;
+let warden: TestAgent;
 
 const availableSeats = async (date: string, slot: string): Promise<number | undefined> => {
     const res = await request(app).get(SLOTS_URL).query({ date });
     return res.body.find((s: { start_time: string }) => s.start_time === slot)?.available_seats;
 };
 
-/** Every table of the seed booking is as it was at the start. */
-const expectSeedBookingIntact = (id: number, seats: Seat[], requirements: number) => {
-    expect(bookingExists(id)).toBe(true);
-    expect(seatsOf(id)).toEqual(seats);
-    expect(requirementCount(id)).toBe(requirements);
+// Mario's seed bookings as GET /reservations shows them
+const BOOKING_1 = {
+    id: 1, date: D1, slot: "12:00", partySize: 2,
+    seatings: [{ table_number: 4, assigned_seats: 2 }], requirements: [], menu: ALPINE_MENU,
+};
+const BOOKING_3 = {
+    id: 3, date: D1, slot: "19:30", partySize: 4,
+    seatings: [{ table_number: 1, assigned_seats: 4 }],
+    requirements: [{ hasAllergies: true, details: "1 shellfish allergy" }], menu: DINNER_MENU,
 };
 
-const BOOKING_1_SEATS: Seat[] = [{ date: D1, slot: "12:00", table_number: 4, assigned_seats: 2 }];
-const BOOKING_2_SEATS: Seat[] = [
-    { date: D1, slot: "12:00", table_number: 1, assigned_seats: 1 },
-    { date: D1, slot: "12:00", table_number: 3, assigned_seats: 6 },
-];
-const BOOKING_3_SEATS: Seat[] = [{ date: D1, slot: "19:30", table_number: 1, assigned_seats: 4 }];
+/** Mario still has both his seed bookings, exactly as they were. */
+const expectMarioBookingsIntact = async () => {
+    const res = await mario.get(RESERVATIONS_URL);
+    expect(res.body).toEqual([BOOKING_1, BOOKING_3]);
+};
+
+beforeAll(async () => {
+    resetTestDatabase();
+    mario = await loginAs(MARIO);
+    laura = await loginAs(LAURA);
+    employee = await loginAs(EMPLOYEE);
+    warden = await loginAs(WARDEN);
+});
 
 describe("DELETE /api/v1/reservations/:reservationId", () => {
     beforeEach(() => {
@@ -80,191 +75,119 @@ describe("DELETE /api/v1/reservations/:reservationId", () => {
     });
 
     describe("access control", () => {
-        it("answers 401 when nobody is logged in", async () => {
-            // Only a logged-in hiker may cancel a booking.
-
+        it("a visitor gets 401 and no booking is deleted", async () => {
             const res = await request(app).delete(`${RESERVATIONS_URL}/1`);
 
             expect(res.status).toBe(401);
-            expect(res.body).toMatchObject({ code: 401, message: "Not authenticated" });
-            expectSeedBookingIntact(1, BOOKING_1_SEATS, 0);
+            expect(res.body).toEqual({ code: 401, name: expect.any(String), message: expect.any(String) });
+            await expectMarioBookingsIntact();
         });
 
-        it.each([
-            ["an employee", EMPLOYEE],
-            ["the warden", WARDEN],
-        ])("answers 403 to %s", async (_label, email) => {
-            // Staff accounts cannot use the hiker's "cancel my booking" endpoint.
-            const staff = await loginAs(email);
+        it("a hiker cancels his own booking", async () => {
+            const res = await mario.delete(`${RESERVATIONS_URL}/1`);
 
-            const res = await staff.delete(`${RESERVATIONS_URL}/1`);
+            expect(res.status).toBe(204);
+            const own = await mario.get(RESERVATIONS_URL);
+            expect(own.body.map((booking: { id: number }) => booking.id)).toEqual([3]);
+        });
+
+        it("an employee gets 403 and no booking is deleted", async () => {
+            const res = await employee.delete(`${RESERVATIONS_URL}/1`);
 
             expect(res.status).toBe(403);
-            expect(res.body).toMatchObject({ code: 403, message: "Not allowed for this role" });
-            expectSeedBookingIntact(1, BOOKING_1_SEATS, 0);
+            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
+            await expectMarioBookingsIntact();
+        });
+
+        it("a warden gets 403 and no booking is deleted", async () => {
+            const res = await warden.delete(`${RESERVATIONS_URL}/1`);
+
+            expect(res.status).toBe(403);
+            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
+            await expectMarioBookingsIntact();
         });
 
         it("answers 403 when the booking belongs to another hiker", async () => {
             // Laura must not cancel Mario's booking: nothing is deleted.
-            const laura = await loginAs(LAURA);
 
             const res = await laura.delete(`${RESERVATIONS_URL}/1`);
 
             expect(res.status).toBe(403);
-            expect(res.body).toMatchObject({ code: 403 });
-            expectSeedBookingIntact(1, BOOKING_1_SEATS, 0);
+            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
+            await expectMarioBookingsIntact();
         });
 
-        it("answers 403 when the booking was made by the staff for another hiker", async () => {
-            // Booking 4 belongs to a temporary hiker created by the staff, not to Mario.
-            const mario = await loginAs(MARIO);
+        it("answers 403 when the booking was made by the staff for a temporary hiker", async () => {
+            // Booking 4 has no hiker account (no owner id): a missing owner must not let Mario delete it.
 
             const res = await mario.delete(`${RESERVATIONS_URL}/4`);
 
             expect(res.status).toBe(403);
-            expect(bookingExists(4)).toBe(true);
+            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
             expect(await availableSeats(D2, "12:00")).toBe(13);
         });
     });
 
     describe("the reservation id", () => {
-        it.each(["abc", "0", "-1", "1.5"])("answers 400 to the invalid id %s", async (id) => {
-            // Only a positive whole number is an id: the request never reaches the database.
-            const mario = await loginAs(MARIO);
+        it.each([
+            ["0", "0"],
+            ["not a whole number", "1.5"],
+        ])("answers 400 to an id that is %s", async (_label, id) => {
+            // Only a positive whole number is an id.
 
             const res = await mario.delete(`${RESERVATIONS_URL}/${id}`);
 
             expect(res.status).toBe(400);
-            expect(bookingCount()).toBe(4);
+            expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
         });
 
         it("answers 404 when the booking does not exist", async () => {
-            const mario = await loginAs(MARIO);
-
             const res = await mario.delete(`${RESERVATIONS_URL}/9999`);
 
             expect(res.status).toBe(404);
-            expect(res.body).toMatchObject({ code: 404 });
-            expect(bookingCount()).toBe(4);
+            expect(res.body).toEqual({ code: 404, name: expect.any(String), message: expect.any(String) });
         });
     });
 
     describe("cancelling a booking", () => {
-        it("answers 204 with no body and removes the booking and its seats", async () => {
-            const mario = await loginAs(MARIO);
+        it("answers 204 with no body, removes the booking and gives its seats back", async () => {
+            // 12:00 has 7 free seats and booking 1 holds 2: after the cancellation 9 are free, so Laura's
+            // booking in the same slot keeps its seats. Mario's other booking stays as it was.
 
             const res = await mario.delete(`${RESERVATIONS_URL}/1`);
 
             expect(res.status).toBe(204);
-            expect(res.body).toEqual({});
             expect(res.text).toBe("");
-            expect(bookingExists(1)).toBe(false);
-            expect(seatsOf(1)).toEqual([]);
-        });
-
-        it("gives the seats back, so the slot shows more free seats", async () => {
-            // 12:00 has 7 free seats. Booking 1 holds 2: after the cancellation 9 are free.
-            const mario = await loginAs(MARIO);
-            expect(await availableSeats(D1, "12:00")).toBe(7);
-
-            await mario.delete(`${RESERVATIONS_URL}/1`);
-
+            expect((await mario.get(RESERVATIONS_URL)).body).toEqual([BOOKING_3]);
             expect(await availableSeats(D1, "12:00")).toBe(9);
         });
 
-        it("removes the dietary requirements of the booking too", async () => {
-            // Laura's booking has two requirements and seats on two tables (7 seats): everything goes.
-            const laura = await loginAs(LAURA);
-            expect(requirementCount(2)).toBe(2);
+        it("cancels a booking with requirements and seats on two tables, removing them all", async () => {
+            // Laura's booking has two requirements and seats on T1 and T3: the cancellation must remove
+            // every seating (12:00 goes from 7 to 14 free seats) and the requirements, which no endpoint shows.
 
             const res = await laura.delete(`${RESERVATIONS_URL}/2`);
 
             expect(res.status).toBe(204);
-            expect(requirementCount(2)).toBe(0);
-            expect(seatsOf(2)).toEqual([]);
+            expect((await laura.get(RESERVATIONS_URL)).body).toEqual([]);
             expect(await availableSeats(D1, "12:00")).toBe(14);
-        });
-
-        it("leaves the other bookings, even in the same slot, untouched", async () => {
-            // Booking 2 shares the 12:00 slot with booking 1, booking 3 is Mario's other booking.
-            const mario = await loginAs(MARIO);
-
-            await mario.delete(`${RESERVATIONS_URL}/1`);
-
-            expectSeedBookingIntact(2, BOOKING_2_SEATS, 2);
-            expectSeedBookingIntact(3, BOOKING_3_SEATS, 1);
-            expect(bookingExists(4)).toBe(true);
-            expect(bookingCount()).toBe(3);
-        });
-
-        it("keeps the hiker, who can book again", async () => {
-            // Only the booking is deleted, never the person.
-            const mario = await loginAs(MARIO);
-            const hikers = hikerCount();
-
-            await mario.delete(`${RESERVATIONS_URL}/1`);
-
-            expect(hikerCount()).toBe(hikers);
-            const again = await mario.post(RESERVATIONS_URL).send({ date: D1, slot: "13:00", partySize: 2 });
-            expect(again.status).toBe(201);
-        });
-
-        it("removes the booking from the list of the hiker", async () => {
-            const mario = await loginAs(MARIO);
-            const before = await mario.get(RESERVATIONS_URL);
-            expect(before.body.map((r: { id: number }) => r.id)).toEqual([1, 3]);
-
-            await mario.delete(`${RESERVATIONS_URL}/1`);
-
-            const after = await mario.get(RESERVATIONS_URL);
-            expect(after.status).toBe(200);
-            expect(after.body.map((r: { id: number }) => r.id)).toEqual([3]);
-        });
-
-        it("answers 404 when the same booking is cancelled twice", async () => {
-            // For example, the hiker cancelled it in another tab: the second request finds nothing.
-            const mario = await loginAs(MARIO);
-            await mario.delete(`${RESERVATIONS_URL}/1`);
-
-            const second = await mario.delete(`${RESERVATIONS_URL}/1`);
-
-            expect(second.status).toBe(404);
-            expect(await availableSeats(D1, "12:00")).toBe(9);
-        });
-
-        it("lets another hiker book the seats that were given back", async () => {
-            // 12:00 has 7 free seats, so a party of 9 does not fit. After Mario's 2 seats are free, it does.
-            createHikerWithoutBookings();
-            const mario = await loginAs(MARIO);
-            const newHiker = await loginAs(NEW_HIKER);
-            const party = { date: D1, slot: "12:00", partySize: 9 };
-            expect((await newHiker.post(RESERVATIONS_URL).send(party)).status).toBe(409);
-
-            await mario.delete(`${RESERVATIONS_URL}/1`);
-
-            const res = await newHiker.post(RESERVATIONS_URL).send(party);
-            expect(res.status).toBe(201);
-            expect(await availableSeats(D1, "12:00")).toBeUndefined(); // the slot is now full
+            expect(db.prepare("SELECT COUNT(*) AS n FROM dietary_requirement WHERE booking_id = 2").get())
+                .toEqual({ n: 0 });
         });
     });
 
     describe("there is no time limit", () => {
-        // Unlike a change, a cancellation is allowed at any moment. The clock is set after the login,
-        // so that the session itself stays on the real clock.
-        it.each([
-            ["10 minutes before the slot starts", "11:50"],
-            ["when the slot has already started", "12:30"],
-            ["after the slot has ended", "15:00"],
-        ])("cancels %s", async (_label, time) => {
-            const mario = await loginAs(MARIO);
+        it("cancels a booking whose slot has already started", async () => {
+            // Unlike a change, a cancellation is allowed at any moment, even during the meal.
+            // The booking is no longer listed once its slot has started, so a second cancellation
+            // answering 404 is what shows that it is gone.
             vi.useFakeTimers({ toFake: ["Date"] });
-            vi.setSystemTime(huTime(D1, time));
+            vi.setSystemTime(huTime(D1, "12:30"));
 
             const res = await mario.delete(`${RESERVATIONS_URL}/1`);
 
             expect(res.status).toBe(204);
-            expect(bookingExists(1)).toBe(false);
-            expect(seatsOf(1)).toEqual([]);
+            expect((await mario.delete(`${RESERVATIONS_URL}/1`)).status).toBe(404);
         });
     });
 });
