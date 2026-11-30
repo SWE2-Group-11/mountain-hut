@@ -14,7 +14,7 @@ Most of the effort goes into integration tests. They run the real backend and a 
 
 | Level | What it covers |
 |---|---|
-| Unit | Business logic only: `backend/src/domain/` and `backend/src/controllers/` |
+| Unit | Business logic and shared utilities |
 | Integration | Router, middleware, controller |
 | E2E | Frontend and backend together |
 
@@ -22,7 +22,7 @@ The frontend has no unit tests: it is tested only through E2E.
 
 ### Unit tests
 
-Unit tests cover business logic expressed inside `backend/src/domain/` and `backend/src/controllers/`. Other layers are skipped because they contain trivial logic that is covered by integration and E2E tests. DAOs have no tests of their own: their SQL is covered through the HTTP API by the integration tests.
+Unit tests cover business logic expressed inside `backend/src/domain/` and `backend/src/controllers/`, along shared utilities in `backend/services/`. Other layers are skipped because they contain trivial logic that is covered by integration and E2E tests. DAOs and DTOs have no tests of their own.
 
 Unit tests need to mock all collaborators of the unit being tested. They should not test how collaborators are used: no assertion on how many times a collaborator has been called or on its input parameters. Assert only on what the unit returns or throws. Controller functions whose only effect is a DAO call (for example cancelling or saving a booking) therefore have no unit tests: integration tests cover them.
 
