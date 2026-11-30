@@ -1,6 +1,10 @@
 import { db } from "../database/database";
+import { ActiveHike } from "../models/entities/active_hike";
 import { Hike } from "../models/entities/hike";
 import { PopularHike } from "../models/entities/popular_hike";
+
+// Formats a time as stored in hike: UTC to the second
+const toTimestamp = (time: Date): string => `${time.toISOString().slice(0, 19)}Z`;
 
 export type HikeInput = {
     destination: string;
@@ -18,6 +22,19 @@ type HikeRow = {
     planned_departure_at: string;
     expected_return_at: string;
     completed_at: string | null;
+};
+
+type ActiveHikeRow = {
+    id: number;
+    hiker_id: number;
+    hiker_name: string;
+    hiker_mobile_number: string;
+    hiker_emergency_contact: string | null;
+    destination: string;
+    route: string;
+    planned_departure_at: string;
+    expected_return_at: string;
+    overdue: number;
 };
 
 // Groups passage point rows, already ordered by parent and position, into parent id -> names
@@ -107,4 +124,36 @@ export const getHikesByHiker = (hiker_id: number): Hike[] => {
 
     return rows.map((r) => new Hike(r.id, r.hiker_id, r.destination, r.route, points.get(r.id) ?? [],
         r.planned_departure_at, r.expected_return_at, r.completed_at));
+};
+
+/**
+ * Retrieves the hikes in progress of all hikers: departed and not completed yet, overdue ones included.
+ * @param now The current time.
+ * @returns The active hikes with their passage points in route order and the contacts of their hiker,
+ * earliest expected return first, so overdue hikes come first (empty if none).
+ */
+export const getActiveHikes = (now: Date): ActiveHike[] => {
+    const params = { now: toTimestamp(now) };
+
+    const rows = db.prepare<{ now: string }, ActiveHikeRow>(
+        `SELECT h.id, h.hiker_id, k.full_name AS hiker_name, k.mobile_number AS hiker_mobile_number,
+                k.emergency_contact AS hiker_emergency_contact, h.destination, h.route,
+                h.planned_departure_at, h.expected_return_at, h.expected_return_at < @now AS overdue
+         FROM hike h
+         JOIN hiker k ON k.account_id = h.hiker_id
+         WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
+         ORDER BY h.expected_return_at, h.id`).all(params);
+
+    const points = groupNames(
+        db.prepare<{ now: string }, { hike_id: number; name: string }>(
+            `SELECT pp.hike_id, pp.name
+             FROM passage_point pp
+             JOIN hike h ON h.id = pp.hike_id
+             WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
+             ORDER BY pp.hike_id, pp.position`).all(params),
+        (r) => r.hike_id);
+
+    return rows.map((r) => new ActiveHike(r.id, r.hiker_id, r.hiker_name, r.hiker_mobile_number,
+        r.hiker_emergency_contact, r.destination, r.route, points.get(r.id) ?? [],
+        r.planned_departure_at, r.expected_return_at, r.overdue === 1));
 };
