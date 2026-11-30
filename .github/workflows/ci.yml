@@ -86,7 +86,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright Browsers
-        run: npx playwright install
+        run: npx playwright install chromium
 
       - name: Run Playwright E2E Tests
         run: npm test
