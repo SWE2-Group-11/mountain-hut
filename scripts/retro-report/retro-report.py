@@ -3,9 +3,11 @@ from collections import defaultdict
 from statistics import mean, pstdev
 from pathlib import Path
 
-path = Path(input("CSV path: ").strip().strip('"'))
-if not path.is_absolute():
-    path = Path(__file__).parent / path
+BASE_DIR = Path(__file__).resolve().parent
+
+path = (BASE_DIR / input("CSV path: ").strip().strip('"')).resolve()
+if not path.is_relative_to(BASE_DIR) or path.suffix != ".csv":
+    raise SystemExit("The CSV file must be inside the script folder.")
 
 tasks = []
 with open(path, newline="", encoding="utf-8-sig") as f:
