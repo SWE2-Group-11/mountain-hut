@@ -278,3 +278,17 @@ Base URL: `http://localhost:3000/api/v1`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
   - `500 Internal Server Error`: unexpected server error
+
+### GET /slots/occupancy - Monitor the occupancy of the slots of a day
+
+- **Description:** returns every slot of the selected date with its booked and remaining seats, including slots that are full or no longer bookable
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Query parameters:**
+  - `date`: required date, formatted `YYYY-MM-DD`
+- **Responses:**
+  - `200 OK`: returns the slots of the day ordered by start time, or `[]` if there are none. Each slot includes `date`, `start_time`, `duration` in minutes, `total_seats`, `available_seats`, `bookedSeats` and `menu` (Markdown string or `null`)
+  - `400 Bad Request`: missing or invalid date
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions
+  - `500 Internal Server Error`: unexpected server error
