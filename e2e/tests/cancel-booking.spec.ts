@@ -5,7 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 // seats become free again. A cancellation is allowed at any time.
 //
 // The backend runs on one in-memory database for the whole run (see playwright.config.ts), so the
-// specs share it. To stay independent, these tests work on their own day (today + 120), where every
+// specs share it. To stay independent, these tests work on their own day (today + 110), where every
 // slot has T1 = 4 and T2 = 4 seats (8 in total) and each test books its own slot:
 //   12:00  Mario: keep the booking, then cancel it so that Laura can book the seats
 //   13:00  Mario: cancel, the seats are free again      14:00  Mario: cancelled elsewhere first
@@ -26,7 +26,7 @@ const dayFromToday = (n: number): string => {
   return `${d.getFullYear()}-${month}-${day}`;
 };
 
-const OWN_DAY = dayFromToday(120);
+const OWN_DAY = dayFromToday(110);
 const SLOTS = [
   ['12:00', '13:00'],
   ['13:00', '14:00'],
