@@ -18,7 +18,7 @@ Most of the effort goes into integration tests. They run the real backend and a 
 | Integration | Router, middleware, controller |
 | E2E | Frontend and backend together |
 
-The frontend has no unit tests: it is tested only through E2E.
+The frontend has no unit or integration tests: it is tested only through E2E.
 
 ### Unit tests
 
@@ -62,6 +62,8 @@ A refactor that keeps the behaviour must not break any test. If it does, the tes
 - Go through the public entry point: the HTTP API, an exported `domain/` or controller function, the page as a user sees it.
 - Assert outcomes, not calls: do not assert SQL text, private helpers or the order of internal calls. Do not test the libraries: zod, Express, luxon, crypto. This is why DTO testing is not performed.
 - No assertion that only re-reads the value the test itself gave to a mock.
+
+As a resuylt, functions of the family `.toHaveBeenCalled*()` are heavily discouraged, and need to be used sparingly, only when truly needed. A comment explaining why is appreciated as well.
 
 ### Test data and isolation
 

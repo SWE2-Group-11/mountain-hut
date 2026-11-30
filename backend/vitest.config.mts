@@ -11,5 +11,20 @@ export default defineConfig({
     env: { ...testEnv, DB_PATH: ':memory:' },
     setupFiles: ['./src/tests/setup.ts'],
     passWithNoTests: true,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: [
+        'src/index.ts',
+        'src/app.ts',
+        `src/config/**`,
+        'src/database/seed/**',
+        'src/tests/**',
+        `src/models/dto/**`,
+        `src/models/entities/**`,
+        `src/models/errors/**`,
+        `src/notifications/*template*`
+      ],
+    },
   },
 })
