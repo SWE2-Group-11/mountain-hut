@@ -189,7 +189,7 @@ export const HikerPicker: React.FC<HikerPickerProps> = ({
       {hiker.mode === 'registered' && (
         <div className="space-y-3">
           <p className="text-xs text-[#5A6865]">
-            An account is created with a generated password. You will see it once after booking: tell it to the hiker, who must change it at first login.
+            An account is created with a generated password, sent to the hiker's email. It is also shown once after booking. The hiker must change it at first login.
           </p>
           {(
             [

@@ -1,8 +1,6 @@
 import { db, inTransaction } from "../database/database";
+import { toTimestamp } from "../services/date-service";
 import { PasswordHash, setPasswordHash } from "./account-dao";
-
-/** Formats a time as stored in password_reset_token: UTC to the second, e.g. "2026-11-17T09:30:00Z". */
-const toTimestamp = (time: Date): string => `${time.toISOString().slice(0, 19)}Z`;
 
 export type ResetTokenInput = {
     account_id: number;

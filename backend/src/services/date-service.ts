@@ -9,6 +9,11 @@ export const toLocalDate = (date: Date = new Date()): string => {
 };
 
 /**
+ * Returns the given time as stored in the database: UTC to the second, e.g. "2026-11-17T09:30:00Z".
+ */
+export const toTimestamp = (time: Date): string => `${time.toISOString().slice(0, 19)}Z`;
+
+/**
  * Converts a HH:mm time into the number of minutes since midnight.
  */
 export const timeToMinutes = (time: string): number => {
