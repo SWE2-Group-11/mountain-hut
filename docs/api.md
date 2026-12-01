@@ -292,3 +292,14 @@ Base URL: `http://localhost:3000/api/v1`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
   - `500 Internal Server Error`: unexpected server error
+
+### GET /hikes/active - View the active hikes
+
+- **Description:** returns the hikes in progress of all hikers (departed and not completed yet), so the staff can monitor their expected return times. Overdue hikes are included and flagged
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Responses:**
+  - `200 OK`: returns the active hikes ordered by `expectedReturnAt` (earliest first, so overdue hikes come first), or `[]` if none. Each hike includes `id`, `hiker` (`id`, `fullname`, `mobileNumber`, `emergencyContact`, which is `null` if not provided), `destination`, `route`, `passagePoints` (in route order), `plannedDepartureAt`, `expectedReturnAt` and `overdue` (`true` if `expectedReturnAt` has passed)
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions or must change their password
+  - `500 Internal Server Error`: unexpected server error
