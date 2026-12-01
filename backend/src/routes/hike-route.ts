@@ -1,8 +1,9 @@
 import express, { type Request, type Response } from "express";
-import { listPopularHikes, registerHike } from "../controllers/hike-controller";
+import { listActiveHikes, listPopularHikes, registerHike } from "../controllers/hike-controller";
 import {
     GetPopularHikesRequestSchema,
     RegisterHikeRequestSchema,
+    type ActiveHikeResponseDTO,
     type PopularHikeResponseDTO,
     type RegisterHikeResponseDTO
 } from "../models/dto/hike-dto";
@@ -29,6 +30,15 @@ router.get(
     validateQuery(GetPopularHikesRequestSchema),
     (req: Request, res: Response<PopularHikeResponseDTO[]>) => {
         res.json(listPopularHikes(req.parsedQuery));
+    }
+);
+
+// List the hikes in progress of all hikers, so the staff can monitor their expected return times
+router.get(
+    "/active",
+    requireRole("employee", "warden"),
+    (_req: Request, res: Response<ActiveHikeResponseDTO[]>) => {
+        res.json(listActiveHikes());
     }
 );
 
