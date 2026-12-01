@@ -14,6 +14,7 @@ import ForgotPasswordPage from './app/forgot-password/page';
 import ResetPasswordPage from './app/reset-password/page';
 import RepeatWeekPage from './app/staff/slots/repeat/page';
 import MenusPage from './app/staff/menus/page';
+import OccupancyPage from './app/staff/occupany/page';
 
 export default function App() {
   return (
@@ -40,6 +41,8 @@ export default function App() {
         <Route path="/staff/reserve" element={<StaffReservePage />} />
         <Route path="/staff/slots/repeat" element={<RepeatWeekPage />} />
                 <Route path="/staff/menus" element={<MenusPage />} />
+                        <Route path="/staff/menus" element={<MenusPage />} />
+        <Route path="/staff/occupancy" element={<OccupancyPage />} />
       </Route>
     </Routes>
   );
