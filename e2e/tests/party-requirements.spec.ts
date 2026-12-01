@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { pickDate } from './helpers/booking-calendar';
 
 // User story MH-58 - Provide party requirements.
 // While booking, a hiker may say which people of the party have food needs or allergies
@@ -59,17 +60,6 @@ const login = async (page: Page, email: string) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
 };
 
-/** Picks today + n days in the calendar of the booking form, moving month by month. */
-const pickDay = async (page: Page, n: number) => {
-  const today = new Date();
-  const target = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
-  const months = (target.getFullYear() - today.getFullYear()) * 12 + target.getMonth() - today.getMonth();
-  for (let i = 0; i < months; i++) {
-    await page.getByRole('button', { name: 'Next month' }).click();
-  }
-  await page.getByRole('button', { name: String(target.getDate()), exact: true }).click();
-};
-
 /** Presses - or + until the party counter shows n. */
 const setPartySize = async (page: Page, n: number) => {
   const counter = page.getByText(/^\d+ (Person|People)$/);
@@ -86,7 +76,7 @@ const setPartySize = async (page: Page, n: number) => {
 const openBookingForm = async (page: Page, start: string, partySize: number) => {
   await login(page, HIKER);
   await expect(page).toHaveURL(/\/book-table$/);
-  await pickDay(page, OWN_DAY_OFFSET);
+  await pickDate(page, OWN_DAY);
   await page.getByRole('button', { name: new RegExp(`^${start}`) }).click();
   await setPartySize(page, partySize);
 };

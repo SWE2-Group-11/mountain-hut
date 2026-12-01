@@ -3,6 +3,7 @@ import {
     createSlot,
     getAvailability,
     getConfigurations,
+    getSlotOccupancy,
     getSlots
 } from "../controllers/slot-controller";
 import {
@@ -13,6 +14,7 @@ import {
     GetSlotsRequestSchema,
     SlotConfigurationDTO,
     SlotDTO,
+    SlotOccupancyDTO,
 } from "../models/dto/slot-dto";
 import { requireRole } from "../services/auth-service";
 import { validateBody, validateQuery } from "../services/middleware-service";
@@ -21,8 +23,15 @@ import {
     CopyWeeklyScheduleRequestSchema,
     CopyWeeklyScheduleResponseDTO,
 } from "../models/dto/weekly-schedule-dto";
+import { defineMenu, getReusableMenus } from "../controllers/slot-menu-controller";
+import {
+    DefineMenuRequestSchema,
+    GetReusableMenusRequestSchema,
+    SlotMenuDTO,
+} from "../models/dto/slot-menu-dto";
 
 const router = express.Router();
+
 
 // Slots of a date, with their availability
 router.get(
@@ -71,5 +80,35 @@ router.post(
 
         res.status(201).json(repeatWeeklySchedule(req.body));
     });
-    
+
+// Reusable menus of existing slots
+router.get(
+    "/menus",
+    requireRole("employee", "warden"),
+    validateQuery(GetReusableMenusRequestSchema),
+    (req: Request, res: Response<string[]>) => {
+
+        res.json(getReusableMenus(req.parsedQuery));
+    });
+
+// Define (or replace) the menu of a slot
+router.put(
+    "/menu",
+    requireRole("employee", "warden"),
+    validateBody(DefineMenuRequestSchema),
+    (req: Request, res: Response<SlotMenuDTO>) => {
+
+        res.json(defineMenu(req.body));
+    });
+
+// Occupancy of every slot of a date (booked and remaining seats), for the staff
+router.get(
+    "/occupancy",
+    requireRole("employee", "warden"),
+    validateQuery(GetSlotsRequestSchema),
+    (req: Request, res: Response<SlotOccupancyDTO[]>) => {
+
+        res.json(getSlotOccupancy(req.parsedQuery));
+    });
+
 export default router;

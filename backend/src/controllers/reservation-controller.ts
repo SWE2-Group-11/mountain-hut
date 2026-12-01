@@ -13,7 +13,7 @@ import { replaceRequirements } from "../dao/dietary-requirement-dao";
 import { inTransaction } from "../database/database";
 import {
     CreateReservationRequestDTO,
-    CreateReservationResponseDTO,
+    ReservationWithMenuResponseDTO,
     UpdateReservationRequestDTO,
     UpdateReservationResponseDTO,
 } from "../models/dto/reservation-dto";
@@ -29,8 +29,8 @@ import {
 import { isBookingOpen, isChangeOpen } from "../domain/booking-rules";
 import { BOOKING_CUTOFF_HOURS, HUT_TIMEZONE, CHANGE_BOOKING_CUTOFF_HOURS } from "../config/config";
 import { notifyBookingCreated } from "../notifications/booking-confirmation";
-
-import { randomBytes } from "node:crypto";
+import { notifyInitialPassword } from "../notifications/initial-password";
+import { generateInitialPassword } from "../services/password-service";
 import { DateTime } from "luxon";
 import type {
     CreateStaffReservationRequestDTO,
@@ -61,7 +61,7 @@ import { notifyBookingChanged } from "../notifications/booking-change";
 export const createReservation = (
     hiker_id: number,
     request: CreateReservationRequestDTO
-): CreateReservationResponseDTO => {
+): ReservationWithMenuResponseDTO => {
     const slot = getSlot(request.date, request.slot);
     if (!slot) {
         throw new BadRequestError("The selected date and time are not available");
@@ -84,20 +84,29 @@ export const createReservation = (
         throw new ConflictError("The requested capacity is no longer available");
     }
 
-    notifyBookingCreated(result.booking.id);
+    void notifyBookingCreated(result.booking.id);
 
-    return bookingDataToCreateReservationResponseDTO(
-        result.booking, result.seatings, result.dietary_requirements, slot.date, slot.start_time
+    const reservation = bookingDataToCreateReservationResponseDTO(
+        result.booking,
+        result.seatings,
+        result.dietary_requirements,
+        slot.date,
+        slot.start_time,
     );
+    return {...reservation, menu: slot.menu};
 };
 
 /**
  * Retrieves the authenticated hiker's active reservations.
  * @returns A list of the hiker's active reservations.
  */
-export const getReservations = (hiker_id: number): CreateReservationResponseDTO[] => {
+export const getReservations = (hiker_id: number): ReservationWithMenuResponseDTO[] => {
     const now = DateTime.now().setZone(HUT_TIMEZONE).toFormat("yyyy-MM-dd HH:mm");
-    return getActiveBookingsByHiker(hiker_id, now).map(reservationToResponseDTO);
+
+    return getActiveBookingsByHiker(hiker_id, now).map((reservation) => ({
+        ...reservationToResponseDTO(reservation),
+        menu: getSlot(reservation.date, reservation.start_time)?.menu ?? null,
+    }));
 };
 
 /** The route validates the query and authorizes employee/warden first. 
@@ -126,99 +135,108 @@ export const searchStaffHikers = (
  */
 export const createStaffReservation = (
     request: CreateStaffReservationRequestDTO
-): CreateStaffReservationResponseDTO => inTransaction(() => {
-    const slot = getSlot(request.date, request.slot);
-    if (!slot) {
-        throw new NotFoundError("The requested slot does not exist");
-    }
+): CreateStaffReservationResponseDTO => {
+    const response = inTransaction(() => {
+        const slot = getSlot(request.date, request.slot);
+        if (!slot) {
+            throw new NotFoundError("The requested slot does not exist");
+        }
 
-    const start = DateTime.fromISO(`${slot.date}T${slot.start_time}`, {
-        zone: HUT_TIMEZONE,
-    });
-    const now = DateTime.now().setZone(HUT_TIMEZONE);
+        const start = DateTime.fromISO(`${slot.date}T${slot.start_time}`, {
+            zone: HUT_TIMEZONE,
+        });
+        const now = DateTime.now().setZone(HUT_TIMEZONE);
 
-    // Staff can book until the slot starts, without the hiker's cutoff.
-    if (now.toMillis() > start.toMillis()) {
-        throw new BadRequestError("Staff reservations cannot be made after the slot has started");
-    }
+        // Staff can book until the slot starts, without the hiker's cutoff.
+        if (now.toMillis() > start.toMillis()) {
+            throw new BadRequestError("Staff reservations cannot be made after the slot has started");
+        }
 
-    const customer = request.hiker;
-    let hiker: number | TemporaryHikerInput;
-    let initialPassword: string | undefined;
+        const customer = request.hiker;
+        let hiker: number | TemporaryHikerInput;
+        let initialPassword: string | undefined;
 
-    switch (customer.mode) {
-        case "existing": {
-            const profile = getHikerById(customer.hikerId);
-            if (!profile || profile.id === null) {
-                throw new NotFoundError("Hiker not found");
+        switch (customer.mode) {
+            case "existing": {
+                const profile = getHikerById(customer.hikerId);
+                if (!profile || profile.id === null) {
+                    throw new NotFoundError("Hiker not found");
+                }
+
+                hiker = profile.id;
+                break;
             }
 
-            hiker = profile.id;
-            break;
-        }
-
-        case "temporary": {
-            hiker = {
-                full_name: customer.fullname,
-                mobile_number: customer.mobile_number ?? null,
-            };
-            break;
-        }
-
-        case "registered": {
-            initialPassword = randomBytes(18).toString("base64url");
-
-            const account = createHikerAccount({
-                full_name: customer.fullname,
-                mobile_number: customer.mobile_number,
-                email: customer.email,
-                password: initialPassword,
-                notes: customer.notes ?? null,
-                emergency_contact: customer.emergency_contact ?? null,
-                must_change_password: true,
-            });
-
-            if (!account) {
-                throw new ConflictError("An account with this email already exists");
+            case "temporary": {
+                hiker = {
+                    full_name: customer.fullname,
+                    mobile_number: customer.mobile_number ?? null,
+                };
+                break;
             }
 
-            hiker = account.id;
-            break;
+            case "registered": {
+                initialPassword = generateInitialPassword();
+
+                const account = createHikerAccount({
+                    full_name: customer.fullname,
+                    mobile_number: customer.mobile_number,
+                    email: customer.email,
+                    password: initialPassword,
+                    notes: customer.notes ?? null,
+                    emergency_contact: customer.emergency_contact ?? null,
+                    must_change_password: true,
+                });
+
+                if (!account) {
+                    throw new ConflictError("An account with this email already exists");
+                }
+
+                hiker = account.id;
+                break;
+            }
         }
-    }
 
-    // Temporary hikers have no account id.
-    if (typeof hiker === "number" && hasBookingInSlot(hiker, slot.date, slot.start_time)) {
-        throw new ConflictError("The hiker already has a booking for this slot");
-    }
+        // Temporary hikers have no account id.
+        if (typeof hiker === "number" && hasBookingInSlot(hiker, slot.date, slot.start_time)) {
+            throw new ConflictError("The hiker already has a booking for this slot");
+        }
 
-    const requirements = requirementDTOsToInputs(request.requirements);
+        const requirements = requirementDTOsToInputs(request.requirements);
 
-    const result = saveBooking(
-        hiker,
-        slot.date,
-        slot.start_time,
-        request.partySize,
-        requirements
-    );
-
-    if (!result) {
-        // Throwing also rolls back a newly created account.
-        throw new ConflictError( "The requested capacity is no longer available");
-    }
-
-    return {
-        ...bookingDataToCreateReservationResponseDTO(
-            result.booking,
-            result.seatings,
-            result.dietary_requirements,
+        const result = saveBooking(
+            hiker,
             slot.date,
-            slot.start_time
-        ),
-        hikerId: result.booking.hiker_id,
-        ...(initialPassword === undefined ? {} : { initialPassword }),
-    };
-});
+            slot.start_time,
+            request.partySize,
+            requirements
+        );
+
+        if (!result) {
+            // Throwing also rolls back a newly created account.
+            throw new ConflictError( "The requested capacity is no longer available");
+        }
+
+        return {
+            ...bookingDataToCreateReservationResponseDTO(
+                result.booking,
+                result.seatings,
+                result.dietary_requirements,
+                slot.date,
+                slot.start_time
+            ),
+            hikerId: result.booking.hiker_id,
+            ...(initialPassword === undefined ? {} : { initialPassword }),
+        };
+    });
+
+    // Only after commit: a rolled-back account must never receive credentials
+    if (response.initialPassword !== undefined && request.hiker.mode === "registered") {
+        void notifyInitialPassword({ email: request.hiker.email, full_name: request.hiker.fullname }, response.initialPassword);
+    }
+
+    return response;
+};
 
 /**
  * Updates a reservation belonging to the authenticated hiker.
@@ -290,7 +308,7 @@ export const updateReservation = (
             ? reservation.dietary_requirements
             : replaceRequirements(reservation_id, requirementDTOsToInputs(request.requirements));
 
-        return reservationToResponseDTO({
+        const updatedReservation = reservationToResponseDTO({
             ...reservation,
             date,
             start_time,
@@ -298,10 +316,12 @@ export const updateReservation = (
             seatings,
             dietary_requirements,
         });
+
+        return {...updatedReservation, menu: slot.menu};
     });
 
     // Only after the commit: a refused or rolled back change must not be notified
-    notifyBookingChanged(reservation_id);
+    void notifyBookingChanged(reservation_id);
     return response;
 };
 
