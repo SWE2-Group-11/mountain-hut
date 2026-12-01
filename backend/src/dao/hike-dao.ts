@@ -1,6 +1,8 @@
 import { db } from "../database/database";
+import { ActiveHike } from "../models/entities/active_hike";
 import { Hike } from "../models/entities/hike";
 import { PopularHike } from "../models/entities/popular_hike";
+import { toTimestamp } from "../services/date-service";
 
 export type HikeInput = {
     destination: string;
@@ -18,6 +20,19 @@ type HikeRow = {
     planned_departure_at: string;
     expected_return_at: string;
     completed_at: string | null;
+};
+
+type ActiveHikeRow = {
+    id: number;
+    hiker_id: number;
+    hiker_name: string;
+    hiker_mobile_number: string;
+    hiker_emergency_contact: string | null;
+    destination: string;
+    route: string;
+    planned_departure_at: string;
+    expected_return_at: string;
+    overdue: number;
 };
 
 // Groups passage point rows, already ordered by parent and position, into parent id -> names
@@ -110,6 +125,38 @@ export const getHikesByHiker = (hiker_id: number): Hike[] => {
 };
 
 /**
+ * Retrieves the hikes in progress of all hikers: departed and not completed yet, overdue ones included.
+ * @param now The current time.
+ * @returns The active hikes with their passage points in route order and the contacts of their hiker,
+ * earliest expected return first, so overdue hikes come first (empty if none).
+ */
+export const getActiveHikes = (now: Date): ActiveHike[] => {
+    const params = { now: toTimestamp(now) };
+
+    const rows = db.prepare<{ now: string }, ActiveHikeRow>(
+        `SELECT h.id, h.hiker_id, k.full_name AS hiker_name, k.mobile_number AS hiker_mobile_number,
+                k.emergency_contact AS hiker_emergency_contact, h.destination, h.route,
+                h.planned_departure_at, h.expected_return_at, h.expected_return_at < @now AS overdue
+         FROM hike h
+         JOIN hiker k ON k.account_id = h.hiker_id
+         WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
+         ORDER BY h.expected_return_at, h.id`).all(params);
+
+    const points = groupNames(
+        db.prepare<{ now: string }, { hike_id: number; name: string }>(
+            `SELECT pp.hike_id, pp.name
+             FROM passage_point pp
+             JOIN hike h ON h.id = pp.hike_id
+             WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
+             ORDER BY pp.hike_id, pp.position`).all(params),
+        (r) => r.hike_id);
+
+    return rows.map((r) => new ActiveHike(r.id, r.hiker_id, r.hiker_name, r.hiker_mobile_number,
+        r.hiker_emergency_contact, r.destination, r.route, points.get(r.id) ?? [],
+        r.planned_departure_at, r.expected_return_at, r.overdue === 1));
+};
+
+/**
  * Retrieves a single hike by its id, in any state.
  * @param hike_id The id of the hike.
  * @returns The hike with its passage points in route order, or undefined if it does not exist.
@@ -136,12 +183,12 @@ export const getHikeById = (hike_id: number): Hike | undefined => {
  * planned departure (the state is derived from the times).
  * A hike that is already completed or cancelled is left unchanged.
  * @param hike_id The id of the hike.
- * @param completed_at The completion time, UTC (YYYY-MM-DDTHH:MM:SSZ), chosen by the caller.
+ * @param completed_at The completion time.
  * @returns true if the hike existed, was still open and was updated; false otherwise.
  */
-export const completeHike = (hike_id: number, completed_at: string): boolean =>
+export const completeHike = (hike_id: number, completed_at: Date): boolean =>
     db.prepare(
         `UPDATE hike
          SET completed_at = ?
          WHERE id = ? AND completed_at IS NULL`)
-        .run(completed_at, hike_id).changes > 0;
+        .run(toTimestamp(completed_at), hike_id).changes > 0;
