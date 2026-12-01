@@ -1,11 +1,17 @@
-import { getPopularHikes, saveHike } from '../dao/hike-dao';
+import { completeHike, getHikeById, getPopularHikes, saveHike } from '../dao/hike-dao';
+import { inTransaction } from '../database/database';
 import type {
+    CompleteHikeResponseDTO,
     GetPopularHikesRequestDTO,
     PopularHikeResponseDTO,
     RegisterHikeRequestDTO,
     RegisterHikeResponseDTO
 } from '../models/dto/hike-dto';
 import { BadRequestError } from '../models/errors/badrequest-error';
+import { ConflictError } from '../models/errors/conflict-error';
+import { ForbiddenError } from '../models/errors/forbidden-error';
+import { NotFoundError } from '../models/errors/notfound-error';
+import { toTimestamp } from '../services/date-service';
 import { hikeToResponseDTO, popularHikeToResponseDTO } from '../services/mapper-service';
 
 /**
@@ -39,3 +45,31 @@ export const registerHike = (
  * @returns The predefined hikes ordered by destination, with their passage points in route order.
  */
 export const listPopularHikes = ({limit}: GetPopularHikesRequestDTO): PopularHikeResponseDTO[] => getPopularHikes(limit).map(popularHikeToResponseDTO)
+
+/**
+ * Marks a hike of the authenticated hiker as completed at the current time.
+ * If the hike has not started yet, it is marked as cancelled (the state is derived from the times).
+ * @param hikerId The account ID of the authenticated hiker.
+ * @param hikeId The ID of the hike to complete.
+ * @returns The updated hike, with its completion time.
+ * @throws NotFoundError if the hike does not exist.
+ * @throws ForbiddenError if the hike belongs to another hiker.
+ * @throws ConflictError if the hike is already completed or cancelled.
+ */
+export const confirmHikeCompletion = (hikerId: number, hikeId: number): CompleteHikeResponseDTO =>
+    inTransaction(() => {
+        const hike = getHikeById(hikeId);
+        if (!hike)
+            throw new NotFoundError("The hike does not exist");
+        if (hike.hiker_id !== hikerId)
+            throw new ForbiddenError("This hike does not belong to the authenticated hiker");
+        if (hike.completed_at !== null)
+            throw new ConflictError("The hike is already completed or cancelled");
+
+        const now = new Date();
+        if (!completeHike(hikeId, now))
+            throw new ConflictError("The hike could not be completed");
+
+        hike.completed_at = toTimestamp(now);
+        return hikeToResponseDTO(hike);
+    });

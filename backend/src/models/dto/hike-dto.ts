@@ -33,3 +33,17 @@ export type RegisterHikeResponseDTO = PopularHikeResponseDTO & {
     expectedReturnAt: string,
     completedAt: string | null,
 };
+
+/**
+ * Validation schema for the path parameters identifying a hike.
+ * Used in POST /hikes/:hikeId/completion
+ */
+export const HikeIdParamsSchema = z.object({
+    // coerce is needed because url params are always a string
+    hikeId: z.coerce.number().int().positive(),
+});
+
+export type HikeIdParamsDTO = z.infer<typeof HikeIdParamsSchema>;
+
+// Same shape as a registered hike: completedAt tells whether it was completed or cancelled
+export type CompleteHikeResponseDTO = RegisterHikeResponseDTO;
