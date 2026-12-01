@@ -155,3 +155,40 @@ export const getActiveHikes = (now: Date): ActiveHike[] => {
         r.hiker_emergency_contact, r.destination, r.route, points.get(r.id) ?? [],
         r.planned_departure_at, r.expected_return_at, r.overdue === 1));
 };
+
+/**
+ * Retrieves a single hike by its id, in any state.
+ * @param hike_id The id of the hike.
+ * @returns The hike with its passage points in route order, or undefined if it does not exist.
+ */
+export const getHikeById = (hike_id: number): Hike | undefined => {
+    const row = db.prepare<[number], HikeRow>(
+        `SELECT id, hiker_id, destination, route, planned_departure_at, expected_return_at, completed_at
+         FROM hike
+         WHERE id = ?`).get(hike_id);
+    if (!row) return undefined;
+
+    const points = db.prepare<[number], { name: string }>(
+        `SELECT name
+         FROM passage_point
+         WHERE hike_id = ?
+         ORDER BY position`).all(hike_id).map((p) => p.name);
+
+    return new Hike(row.id, row.hiker_id, row.destination, row.route, points,
+        row.planned_departure_at, row.expected_return_at, row.completed_at);
+};
+
+/**
+ * Marks a hike as completed, or as cancelled if `completed_at` is before its
+ * planned departure (the state is derived from the times).
+ * A hike that is already completed or cancelled is left unchanged.
+ * @param hike_id The id of the hike.
+ * @param completed_at The completion time.
+ * @returns true if the hike existed, was still open and was updated; false otherwise.
+ */
+export const completeHike = (hike_id: number, completed_at: Date): boolean =>
+    db.prepare(
+        `UPDATE hike
+         SET completed_at = ?
+         WHERE id = ? AND completed_at IS NULL`)
+        .run(toTimestamp(completed_at), hike_id).changes > 0;
