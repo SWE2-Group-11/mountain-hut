@@ -87,7 +87,7 @@ afterEach(() => vi.useRealTimers());
 describe("POST /reservations (staff) — createStaffReservation controller", () => {
     describe("common rules", () => {
         it("runs everything inside a single transaction", () => {
-            vi.mocked(inTransaction).mockReturnValue(null);
+            vi.mocked(inTransaction).mockReturnValue({});
 
             createStaffReservation(REGISTERED);
 

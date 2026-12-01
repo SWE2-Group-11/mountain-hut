@@ -135,103 +135,108 @@ export const searchStaffHikers = (
  */
 export const createStaffReservation = (
     request: CreateStaffReservationRequestDTO
-): CreateStaffReservationResponseDTO => inTransaction(() => {
-    const slot = getSlot(request.date, request.slot);
-    if (!slot) {
-        throw new NotFoundError("The requested slot does not exist");
-    }
+): CreateStaffReservationResponseDTO => {
+    const response = inTransaction(() => {
+        const slot = getSlot(request.date, request.slot);
+        if (!slot) {
+            throw new NotFoundError("The requested slot does not exist");
+        }
 
-    const start = DateTime.fromISO(`${slot.date}T${slot.start_time}`, {
-        zone: HUT_TIMEZONE,
-    });
-    const now = DateTime.now().setZone(HUT_TIMEZONE);
+        const start = DateTime.fromISO(`${slot.date}T${slot.start_time}`, {
+            zone: HUT_TIMEZONE,
+        });
+        const now = DateTime.now().setZone(HUT_TIMEZONE);
 
-    // Staff can book until the slot starts, without the hiker's cutoff.
-    if (now.toMillis() > start.toMillis()) {
-        throw new BadRequestError("Staff reservations cannot be made after the slot has started");
-    }
+        // Staff can book until the slot starts, without the hiker's cutoff.
+        if (now.toMillis() > start.toMillis()) {
+            throw new BadRequestError("Staff reservations cannot be made after the slot has started");
+        }
 
-    const customer = request.hiker;
-    let hiker: number | TemporaryHikerInput;
-    let initialPassword: string | undefined;
+        const customer = request.hiker;
+        let hiker: number | TemporaryHikerInput;
+        let initialPassword: string | undefined;
 
-    switch (customer.mode) {
-        case "existing": {
-            const profile = getHikerById(customer.hikerId);
-            if (!profile || profile.id === null) {
-                throw new NotFoundError("Hiker not found");
+        switch (customer.mode) {
+            case "existing": {
+                const profile = getHikerById(customer.hikerId);
+                if (!profile || profile.id === null) {
+                    throw new NotFoundError("Hiker not found");
+                }
+
+                hiker = profile.id;
+                break;
             }
 
-            hiker = profile.id;
-            break;
-        }
-
-        case "temporary": {
-            hiker = {
-                full_name: customer.fullname,
-                mobile_number: customer.mobile_number ?? null,
-            };
-            break;
-        }
-
-        case "registered": {
-            initialPassword = generateInitialPassword();
-
-            const account = createHikerAccount({
-                full_name: customer.fullname,
-                mobile_number: customer.mobile_number,
-                email: customer.email,
-                password: initialPassword,
-                notes: customer.notes ?? null,
-                emergency_contact: customer.emergency_contact ?? null,
-                must_change_password: true,
-            });
-
-            if (!account) {
-                throw new ConflictError("An account with this email already exists");
+            case "temporary": {
+                hiker = {
+                    full_name: customer.fullname,
+                    mobile_number: customer.mobile_number ?? null,
+                };
+                break;
             }
 
-            hiker = account.id;
-            break;
+            case "registered": {
+                initialPassword = generateInitialPassword();
+
+                const account = createHikerAccount({
+                    full_name: customer.fullname,
+                    mobile_number: customer.mobile_number,
+                    email: customer.email,
+                    password: initialPassword,
+                    notes: customer.notes ?? null,
+                    emergency_contact: customer.emergency_contact ?? null,
+                    must_change_password: true,
+                });
+
+                if (!account) {
+                    throw new ConflictError("An account with this email already exists");
+                }
+
+                hiker = account.id;
+                break;
+            }
         }
-    }
 
-    // Temporary hikers have no account id.
-    if (typeof hiker === "number" && hasBookingInSlot(hiker, slot.date, slot.start_time)) {
-        throw new ConflictError("The hiker already has a booking for this slot");
-    }
+        // Temporary hikers have no account id.
+        if (typeof hiker === "number" && hasBookingInSlot(hiker, slot.date, slot.start_time)) {
+            throw new ConflictError("The hiker already has a booking for this slot");
+        }
 
-    const requirements = requirementDTOsToInputs(request.requirements);
+        const requirements = requirementDTOsToInputs(request.requirements);
 
-    const result = saveBooking(
-        hiker,
-        slot.date,
-        slot.start_time,
-        request.partySize,
-        requirements
-    );
-
-    if (!result) {
-        // Throwing also rolls back a newly created account.
-        throw new ConflictError( "The requested capacity is no longer available");
-    }
-
-    if (initialPassword !== undefined && customer.mode === "registered") {
-        void notifyInitialPassword({ email: customer.email, full_name: customer.fullname }, initialPassword);
-    }
-
-    return {
-        ...bookingDataToCreateReservationResponseDTO(
-            result.booking,
-            result.seatings,
-            result.dietary_requirements,
+        const result = saveBooking(
+            hiker,
             slot.date,
-            slot.start_time
-        ),
-        hikerId: result.booking.hiker_id,
-        ...(initialPassword === undefined ? {} : { initialPassword }),
-    };
-});
+            slot.start_time,
+            request.partySize,
+            requirements
+        );
+
+        if (!result) {
+            // Throwing also rolls back a newly created account.
+            throw new ConflictError( "The requested capacity is no longer available");
+        }
+
+        return {
+            ...bookingDataToCreateReservationResponseDTO(
+                result.booking,
+                result.seatings,
+                result.dietary_requirements,
+                slot.date,
+                slot.start_time
+            ),
+            hikerId: result.booking.hiker_id,
+            ...(initialPassword === undefined ? {} : { initialPassword }),
+        };
+    });
+
+    // Only after commit: a rolled-back account must never receive credentials
+    if (response.initialPassword !== undefined && request.hiker.mode === "registered") {
+        void notifyInitialPassword({ email: request.hiker.email, full_name: request.hiker.fullname }, response.initialPassword);
+    }
+
+    return response;
+};
 
 /**
  * Updates a reservation belonging to the authenticated hiker.
