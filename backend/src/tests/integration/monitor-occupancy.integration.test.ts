@@ -63,28 +63,28 @@ describe("GET /api/v1/slots/occupancy", () => {
     };
 
     describe("access", () => {
-        it("A1 answers 401 to a visitor", async () => {
+        it("answers 401 to a visitor", async () => {
             const res = await request(app).get(OCCUPANCY_URL).query({ date: tomorrow });
 
             expect(res.status).toBe(401);
             expect(res.body).toEqual({ code: 401, name: expect.any(String), message: expect.any(String) });
         });
 
-        it("A2 answers 403 to a hiker", async () => {
+        it("answers 403 to a hiker", async () => {
             const res = await hiker.get(OCCUPANCY_URL).query({ date: tomorrow });
 
             expect(res.status).toBe(403);
             expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
         });
 
-        it("A3 shows the employee the booked and remaining seats of every slot of the requested day", async () => {
+        it("shows the employee the booked and remaining seats of every slot of the requested day", async () => {
             const res = await employee.get(OCCUPANCY_URL).query({ date: tomorrow });
 
             expect(res.status).toBe(200);
             expect(res.body).toEqual(TOMORROW_OCCUPANCY);
         });
 
-        it("A4 shows the warden the occupancy of the requested day, counting a staff booking", async () => {
+        it("shows the warden the occupancy of the requested day, counting a staff booking", async () => {
             const res = await warden.get(OCCUPANCY_URL).query({ date: dayAfter });
 
             expect(res.status).toBe(200);
@@ -95,21 +95,21 @@ describe("GET /api/v1/slots/occupancy", () => {
     });
 
     describe("validation of date", () => {
-        it("V1 answers 400 when the date is missing", async () => {
+        it("answers 400 when the date is missing", async () => {
             const res = await employee.get(OCCUPANCY_URL);
 
             expect(res.status).toBe(400);
             expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
         });
 
-        it("V2 answers 400 when the date is not formatted YYYY-MM-DD", async () => {
+        it("answers 400 when the date is not formatted YYYY-MM-DD", async () => {
             const res = await employee.get(OCCUPANCY_URL).query({ date: "31-10-2026" });
 
             expect(res.status).toBe(400);
             expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
         });
 
-        it("V3 answers 400 when the date is not a real day", async () => {
+        it("answers 400 when the date is not a real day", async () => {
             const res = await employee.get(OCCUPANCY_URL).query({ date: "2026-02-30" });
 
             expect(res.status).toBe(400);
@@ -118,7 +118,7 @@ describe("GET /api/v1/slots/occupancy", () => {
     });
 
     describe("behaviour", () => {
-        it("B1 a new booking adds its party size to the booked seats and removes it from the remaining ones", async () => {
+        it("a new booking adds its party size to the booked seats and removes it from the remaining ones", async () => {
             await hikerBooks("13:00", 3);
 
             const res = await employee.get(OCCUPANCY_URL).query({ date: tomorrow });
@@ -131,7 +131,7 @@ describe("GET /api/v1/slots/occupancy", () => {
             ]);
         });
 
-        it("B2 still lists a full slot, which GET /slots no longer shows", async () => {
+        it("still lists a full slot, which GET /slots no longer shows", async () => {
             await hikerBooks("13:00", 16);
 
             const res = await employee.get(OCCUPANCY_URL).query({ date: tomorrow });
@@ -148,7 +148,7 @@ describe("GET /api/v1/slots/occupancy", () => {
             expect(publicSlots.body.map((s: { start_time: string }) => s.start_time)).toEqual(["12:00", "19:30"]);
         });
 
-        it("B3 returns an empty list for a day without slots", async () => {
+        it("returns an empty list for a day without slots", async () => {
             const res = await employee.get(OCCUPANCY_URL).query({ date: dayWithoutSlots });
 
             expect(res.status).toBe(200);
