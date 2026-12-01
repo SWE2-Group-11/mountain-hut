@@ -43,9 +43,9 @@ def stats(items):
 def show(title, s):
     print(f"\n=== {title} ===")
     print(f"Tasks (Done):                     {s['n']}")
-    print(f"Total time    estimated / actual: {hm(s['est_tot'])} / {hm(s['spent_tot'])}")
-    print(f"Avg time      estimated / actual: {hm(s['est_avg'])} / {hm(s['spent_avg'])}")
-    print(f"Std dev       estimated / actual: {hm(s['est_std'])} / {hm(s['spent_std'])}")
+    print(f"Total time    estimated / spent: {hm(s['est_tot'])} / {hm(s['spent_tot'])}")
+    print(f"Avg time      estimated / spent: {hm(s['est_avg'])} / {hm(s['spent_avg'])}")
+    print(f"Std dev       estimated / spent: {hm(s['est_std'])} / {hm(s['spent_std'])}")
     print(f"Total task estimation error ratio:       {s['total_error_ratio']:+.2%}")
     print(f"Absolute relative task estimation error: {s['abs_rel_error']:.2%}")
 
@@ -55,8 +55,6 @@ def estimate_vs_spent_report(path):
     with open(path, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             if not row["Item"]:                               # skip group subtotal rows
-                continue
-            if row.get("State", "Done").strip() != "Done":    # State column is optional
                 continue
             tasks.append({
                 "parent": row["Group name"],
@@ -74,29 +72,40 @@ def estimate_vs_spent_report(path):
         show(parent, stats(items))
 
 
-# ---------- Spent time per work type ----------
+# ---------- Quality: estimate vs spent per work type ----------
 
-def work_type_report(path):
-    totals = {}
+
+def quality_report(path):
+    issues = []
     with open(path, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
-            if not row["Item"]:                               # group row = total per work type
-                totals[row["Group name"]] = float(row["Spent time"]) / 60
+            if not row["Item"]:                               # skip group subtotal rows
+                continue
+            issues.append({
+                "work_type": row["Group name"],
+                "est": float(row["Estimation"] or 0) / 60,
+                "spent": float(row["Spent time"] or 0) / 60,
+            })
 
-    print("\n########## SPENT TIME PER WORK TYPE ##########")
-    for work_type, hours in totals.items():
-        print(f"{work_type:<20} {hm(hours)}")
-    print(f"{'TOTAL':<20} {hm(sum(totals.values()))}")
+    print("\n########## WORK TYPE ##########")
+    totals = defaultdict(lambda: defaultdict(float))
+    for issue in issues:
+        totals[issue["work_type"]]["est"] += issue["est"]
+        totals[issue["work_type"]]["spent"] += issue["spent"]
+
+    print(f"{'Work type':<20} Estimated / Spent")
+    for work_type, t in totals.items():
+        print(f"{work_type:<20} {hm(t['est'])} / {hm(t['spent'])}")
 
 
 # ---------- Main ----------
 
 est_path = ask_csv("Estimate vs spent CSV (Enter to skip): ")
-type_path = ask_csv("Spent time per work type CSV (Enter to skip): ")
+quality_path = ask_csv("Quality CSV (Enter to skip): ")
 
 if est_path:
     estimate_vs_spent_report(est_path)
-if type_path:
-    work_type_report(type_path)
-if not est_path and not type_path:
+if quality_path:
+    quality_report(quality_path)
+if not (est_path or quality_path):
     print("No file given, nothing to do.")
