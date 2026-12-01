@@ -2,10 +2,9 @@ import React, { useEffect } from 'react';
 import { AlertCircle, AlertTriangle, CalendarRange, CheckCircle2, Loader2, Repeat, X } from 'lucide-react';
 import { useRepeatWeek } from '../hooks/useRepeatWeek';
 import type { SlotConfiguration } from '../../slot-setup/types/slotSetup.types';
-import { dayParts, monthLabel, weekLabel, type WeekOption } from '../utils/weeks';
+import { dayParts, monthLabel, weekDates, weekEnds, weekLabel, type WeekOption } from '../utils/weeks';
+import { WeekCalendar } from './WeekCalendar';
 
-const fieldClass =
-  'w-full rounded-xl border border-[#EFEADF] bg-white px-3 py-2.5 text-sm text-[#1C2826] focus:outline-none focus:ring-2 focus:ring-[#234E39]/30';
 const quickButtonClass =
   'px-3 py-1.5 rounded-lg border border-[#D4CDBA] bg-white text-xs font-medium text-[#1C2826] hover:bg-[#FAF6EE] disabled:opacity-50 cursor-pointer';
 const linkButtonClass = 'text-xs font-semibold text-[#234E39] hover:underline disabled:opacity-50 cursor-pointer';
@@ -50,6 +49,7 @@ export const RepeatWeekCard: React.FC = () => {
   const { result, clearResult } = s;
   const busy = s.confirming || s.isSubmitting;
   const months = groupByMonth(s.targetOptions);
+  const slotsByDate = new Map(groupByDay(s.sourceSlots).map((d) => [d.date, d.slots]));
   const nothingToCopy = !s.sourceLoading && !s.sourceLoadFailed && s.sourceSlots.length === 0;
 
   // The confirmation closes by itself after a few seconds
@@ -68,7 +68,7 @@ export const RepeatWeekCard: React.FC = () => {
     <form
       onSubmit={handleSubmit}
       noValidate
-     className="w-full bg-white rounded-[32px] p-6 sm:p-8 md:p-10 shadow-xl border border-[#EFEADF] space-y-8"
+      className="w-full bg-white rounded-[32px] p-6 sm:p-8 md:p-10 shadow-xl border border-[#EFEADF] space-y-8"
     >
       {/* CONFIRMATION: visible without scrolling, closes by itself */}
       {result && (
@@ -126,72 +126,79 @@ export const RepeatWeekCard: React.FC = () => {
         <StepTitle n={1} icon={<CalendarRange className="w-5 h-5" />}>
           Which week do you want to copy?
         </StepTitle>
-        <div>
-          <label htmlFor="source-week" className="sr-only">
-            Week to copy
-          </label>
-          <select
-            id="source-week"
-            value={s.sourceWeek}
-            onChange={(e) => s.setSourceWeek(e.target.value)}
+               <div className="grid md:grid-cols-[20rem_1fr] gap-4 items-start">
+          <WeekCalendar
+            label="Week to copy"
+            selected={s.sourceWeek}
+            minWeek={s.sourceMin}
+            maxWeek={s.sourceMax}
+            today={s.todayKey}
+            startMonth={s.sourceWeek}
             disabled={busy}
-            className={fieldClass}
-          >
-            {s.sourceOptions.map((w) => (
-              <option key={w.start} value={w.start}>
-                {w.label}
-                {w.tag && ` (${w.tag.toLowerCase()})`}
-              </option>
-            ))}
-          </select>
-        </div>
+            onPick={s.setSourceWeek}
+          />
 
-        {/* WHAT IS IN THE CHOSEN WEEK */}
-        <div aria-live="polite" className="rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-4">
-          {s.sourceLoading ? (
-            <p className="text-xs text-[#7C8885]">Loading the slots of this week...</p>
-          ) : s.sourceLoadFailed ? (
-            <p className="text-xs text-red-700">Could not load the slots of this week. You can still try to copy it.</p>
-          ) : nothingToCopy ? (
-            <p className="text-sm text-[#5A6865]">
-              This week has no slots, so there is nothing to copy. Choose another week, or set up its slots first.
+          {/* WHAT IS IN THE CHOSEN WEEK */}
+          <div aria-live="polite" className="rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-4 space-y-3">
+            <p className="text-sm text-[#1C2826]">
+              Week to copy: <span className="font-semibold">{weekLabel(s.sourceWeek)}</span>
+              {s.sourceWeekTag && ` (${s.sourceWeekTag.toLowerCase()})`}
             </p>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-sm text-[#1C2826]">
-                <span className="font-semibold">{plural(s.sourceSlots.length, 'slot')}</span> on{' '}
-                {plural(groupByDay(s.sourceSlots).length, 'day')} will be copied, with their tables and seats.
-              </p>
-              <ul className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                {groupByDay(s.sourceSlots).map((day) => {
-                  const { weekday, date } = dayParts(day.date);
-                  return (
-                    <li key={day.date} className="grid sm:grid-cols-[7rem_1fr] gap-2 sm:gap-3 items-start">
-                      <div className="pt-1.5">
-                        <p className="text-sm font-semibold text-[#1C2826] leading-tight">{weekday}</p>
-                        <p className="text-xs text-[#7C8885]">{date}</p>
-                      </div>
-                      <ul className="flex flex-wrap gap-2">
-                        {day.slots.map((slot) => (
-                          <li
-                            key={slot.startTime}
-                            className="rounded-xl bg-white border border-[#EFEADF] px-3 py-1.5 leading-tight"
-                          >
-                            <p className="text-sm font-semibold text-[#1C2826] tabular-nums">
-                              {slot.startTime} - {slot.endTime}
-                            </p>
-                            <p className="text-[11px] text-[#7C8885]">
-                              {plural(slot.tables.length, 'table')} · {slot.totalSeats} seats in total
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  );
-                })}
-              </ul>
+            <div className="flex flex-wrap gap-2 text-xs text-[#3C4A47]">
+              <span className="rounded-full bg-white border border-[#EFEADF] px-3 py-1">
+                Starts <span className="font-semibold text-[#234E39]">{weekEnds(s.sourceWeek).first}</span>
+              </span>
+              <span className="rounded-full bg-white border border-[#EFEADF] px-3 py-1">
+                Ends <span className="font-semibold text-[#234E39]">{weekEnds(s.sourceWeek).last}</span>
+              </span>
             </div>
-          )}
+            {s.sourceLoading ? (
+              <p className="text-xs text-[#7C8885]">Loading the slots of this week...</p>
+            ) : s.sourceLoadFailed ? (
+              <p className="text-xs text-red-700">Could not load the slots of this week. You can still try to copy it.</p>
+            ) : nothingToCopy ? (
+              <p className="text-sm text-[#5A6865]">
+                This week has no slots, so there is nothing to copy. Choose another week, or set up its slots first.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-[#1C2826]">
+                  <span className="font-semibold">{plural(s.sourceSlots.length, 'slot')}</span> on{' '}
+                  {plural(groupByDay(s.sourceSlots).length, 'day')} will be copied, with their tables and seats. Hover a time to see them.
+                </p>
+                {/* The whole week, one line per day, so the box keeps about the same height */}
+                <ul className="divide-y divide-[#EFEADF] rounded-xl bg-white border border-[#EFEADF] max-h-[22rem] overflow-y-auto">
+                  {weekDates(s.sourceWeek).map((day) => {
+                    const { weekday, date } = dayParts(day);
+                    const daySlots = slotsByDate.get(day) ?? [];
+                    return (
+                      <li key={day} className="grid grid-cols-[5.5rem_1fr] gap-3 items-center px-3 py-1.5">
+                        <div className="leading-tight">
+                          <p className="text-xs font-semibold text-[#1C2826]">{weekday}</p>
+                          <p className="text-[11px] text-[#7C8885]">{date}</p>
+                        </div>
+                        {daySlots.length === 0 ? (
+                          <p className="text-xs text-[#9AA5A2]">No slots</p>
+                        ) : (
+                          <ul className="flex flex-wrap gap-1">
+                            {daySlots.map((slot) => (
+                              <li
+                                key={slot.startTime}
+                                title={`${plural(slot.tables.length, 'table')} · ${slot.totalSeats} seats in total`}
+                                className="rounded-md bg-[#EAF3EE] px-1.5 py-0.5 text-[11px] font-semibold text-[#1C2826] tabular-nums"
+                              >
+                                {slot.startTime} - {slot.endTime}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
