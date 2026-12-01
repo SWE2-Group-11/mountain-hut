@@ -8,7 +8,6 @@ import {
 } from "../controllers/reservation-controller";
 import {
     CreateReservationRequestSchema,
-    CreateReservationResponseDTO,
     CreateStaffReservationRequestSchema,
     CreateStaffReservationResponseDTO,
     ReservationIdParamsDTO,

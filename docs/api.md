@@ -50,6 +50,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `200 OK`: password changed; returns `id`, `email`, `role` and `must_change_password` (`false`)
   - `400 Bad Request`: missing or invalid request fields
   - `401 Unauthorized`: user is not authenticated, or `current_password` is wrong
+  - `404 Not Found`: the account no longer exists
   - `500 Internal Server Error`: unexpected server error
 
 ### POST /accounts/password-reset - Request a password reset email
@@ -68,7 +69,7 @@ Base URL: `http://localhost:3000/api/v1`
 - **Description:** sets a new password with the token of a reset email and clears `must_change_password`. Sessions already open are not logged out
 - **Authentication:** not required
 - **Request body:**
-  - `token`: required, the `token` query parameter of the link
+  - `token`: required, the `token` query parameter of the link, at most 256 characters
   - `new_password`: required string, 8 to 128 characters
 - **Responses:**
   - `204 No Content`: password changed
@@ -142,28 +143,11 @@ Base URL: `http://localhost:3000/api/v1`
   - Exactly one of `tables` and `copyFrom` is required
 - **Responses:**
   - `201 Created`: returns the created slot (`date`, `startTime`, `endTime`, `tables`, `totalSeats`)
-  - `400 Bad Request`: missing fields, invalid values (including `endTime` not after `startTime` or duplicate `tableNumber`), or both or neither of `tables` and `copyFrom` provided
+  - `400 Bad Request`: missing fields, invalid values (including `endTime` not after `startTime` or duplicate `tableNumber`), both or neither of `tables` and `copyFrom` provided, or the slot referenced by `copyFrom` has no tables
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
   - `404 Not Found`: the slot referenced by `copyFrom` does not exist
   - `409 Conflict`: the slot overlaps an existing slot on the same date (slots that only touch, such as 12:00-13:00 and 13:00-14:00, do not overlap)
-  - `500 Internal Server Error`: unexpected server error
-
-### GET /slots/configurations - Get reusable table configurations
-
-- **Description:** returns the table and seat configurations of existing slots, so that they can be reused through `copyFrom`
-- **Authentication:** required
-- **Permissions:** employee, warden
-- **Query parameters:**
-  - `from`: optional inclusive start date, formatted `YYYY-MM-DD`
-  - `to`: optional inclusive end date, formatted `YYYY-MM-DD`
-  - `limit`: optional positive integer; defaults to 20, maximum 100
-- **Ordering:** most recent dates first, then latest start time first
-- **Responses:**
-  - `200 OK`: returns the list of configurations, each with `date`, `startTime`, `endTime`, `tables` (`tableNumber`, `seats`) and `totalSeats`; returns `[]` if no slot exists
-  - `400 Bad Request`: `from` > `to`, or invalid `from`, `to` or `limit`
-  - `401 Unauthorized`: user is not authenticated
-  - `403 Forbidden`: user does not have the required permissions
   - `500 Internal Server Error`: unexpected server error
 
 ### POST /reservations - Create a reservation
@@ -182,11 +166,11 @@ Base URL: `http://localhost:3000/api/v1`
     - `{ "mode": "existing", "hikerId" }`: an existing hiker account (positive integer id)
     - `{ "mode": "temporary", "fullname", "mobile_number"? }`: a hiker without an account
     - `{ "mode": "registered", "fullname", "mobile_number", "email", "notes"?, "emergency_contact"? }`: creates a hiker account (with a generated initial password that must be changed) and books for it
-- **Rules for staff:** the booking is allowed until the slot starts (the 2-hour cutoff applies only to hikers); no confirmation email is sent
+- **Rules for staff:** the booking is allowed until the slot starts (the 2-hour cutoff applies only to hikers); no booking confirmation email is sent. In `registered` mode, the initial password is emailed to the new hiker after the booking is saved, in the background: if the email fails, the booking and the account stay valid and the password is still returned in the response
 - **Responses:**
   - `201 Created` returns the booking details (`id`, `date`, `slot`, `partySize`, `seatings`) and the declared dietary requirements (`requirements`, each with `hasAllergies` and `details`).
     - For hikers, `menu` contains the booked slot's original Markdown or `null` if no menu has been set. The booking confirmation screen can use this field.
-    - For staff, the response includes `hikerId` (`null` for a temporary hiker) and, in `registered` mode, `initialPassword` to deliver to the hiker.
+    - For staff, the response includes `hikerId` (`null` for a temporary hiker) and, in `registered` mode, `initialPassword` (format `MH-` followed by 8 digits), which is also emailed to the hiker.
   - `400 Bad Request`: missing or invalid request fields (including missing or empty `details` in a requirement, or a missing/invalid `hiker` in a staff request), slot that does not exist (hiker), slot that starts in less than 2 hours (hiker), or slot that has already started (staff)
   - `401 Unauthorized`: user is not authenticated
   - `404 Not Found`: (staff) the slot or the `existing` hiker does not exist
@@ -259,4 +243,52 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required permissions
   - `404 Not Found`: the source week has no slots to copy
   - `409 Conflict`: a target week already has reservations, so its schedule cannot be replaced; nothing was copied
+  - `500 Internal Server Error`: unexpected server error
+
+### PUT /slots/menu - Define the menu of a slot
+
+- **Description:** sets the menu of an existing slot, replacing the previous one. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Request body:**
+  - `date`: required, formatted `YYYY-MM-DD`
+  - `startTime`: required, start time of the slot, formatted `HH:mm`
+  - `menu`: required, Markdown string of at most 5000 characters with at least one non-space character (stored as sent, not trimmed), or `null` to remove the menu
+- **Responses:**
+  - `200 OK`: returns the updated slot menu (`date`, `startTime`, `menu`)
+  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions
+  - `404 Not Found`: the slot does not exist
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /slots/menus - Get reusable menus
+
+- **Description:** returns the distinct menus already defined for existing slots, so that they can be reused as editable drafts for another slot
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Query parameters:**
+  - `from`: optional inclusive start date, formatted `YYYY-MM-DD`
+  - `to`: optional inclusive end date, formatted `YYYY-MM-DD`
+  - `limit`: optional positive integer; defaults to 20, maximum 100
+- **Ordering:** most recently used menus first (by the latest slot date and start time using that menu); identical menus are returned once
+- **Responses:**
+  - `200 OK`: returns the list of menus as Markdown strings; returns `[]` if no menu exists
+  - `400 Bad Request`: `from` > `to`, or invalid `from`, `to` or `limit`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /slots/occupancy - Monitor the occupancy of the slots of a day
+
+- **Description:** returns every slot of the selected date with its booked and remaining seats, including slots that are full or no longer bookable
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Query parameters:**
+  - `date`: required date, formatted `YYYY-MM-DD`
+- **Responses:**
+  - `200 OK`: returns the slots of the day ordered by start time, or `[]` if there are none. Each slot includes `date`, `start_time`, `duration` in minutes, `total_seats`, `available_seats`, `bookedSeats` and `menu` (Markdown string or `null`)
+  - `400 Bad Request`: missing or invalid date
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions
   - `500 Internal Server Error`: unexpected server error
