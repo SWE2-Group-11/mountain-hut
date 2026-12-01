@@ -2,9 +2,7 @@ import { db } from "../database/database";
 import { ActiveHike } from "../models/entities/active_hike";
 import { Hike } from "../models/entities/hike";
 import { PopularHike } from "../models/entities/popular_hike";
-
-// Formats a time as stored in hike: UTC to the second
-const toTimestamp = (time: Date): string => `${time.toISOString().slice(0, 19)}Z`;
+import { toTimestamp } from "../services/date-service";
 
 export type HikeInput = {
     destination: string;
