@@ -303,3 +303,20 @@ Base URL: `http://localhost:3000/api/v1`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions or must change their password
   - `500 Internal Server Error`: unexpected server error
+
+### POST /hikes/:hikeId/completion - Confirm the end of a hike
+
+- **Description:** marks a hike of the authenticated hiker as completed at the current time, so the hut knows no follow-up action is required. If the hike has not started yet (current time before `plannedDepartureAt`), it is marked as cancelled. A hike can be completed only once
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `hikeId`: required positive integer, hike identifier
+- **Request body:** none
+- **Responses:**
+  - `200 OK`: returns the updated hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). The hike is cancelled if `completedAt` is before `plannedDepartureAt`
+  - `400 Bad Request`: invalid `hikeId`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
+  - `404 Not Found`: the hike does not exist
+  - `409 Conflict`: the hike is already completed or cancelled
+  - `500 Internal Server Error`: unexpected server error

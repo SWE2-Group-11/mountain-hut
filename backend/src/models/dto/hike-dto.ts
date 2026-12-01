@@ -59,3 +59,17 @@ export type ActiveHikeResponseDTO = {
     expectedReturnAt: string,
     overdue: boolean,   // true if the expected return time has already passed
 };
+
+/**
+ * Validation schema for the path parameters identifying a hike.
+ * Used in POST /hikes/:hikeId/completion
+ */
+export const HikeIdParamsSchema = z.object({
+    // coerce is needed because url params are always a string
+    hikeId: z.coerce.number().int().positive(),
+});
+
+export type HikeIdParamsDTO = z.infer<typeof HikeIdParamsSchema>;
+
+// Same shape as a registered hike: completedAt tells whether it was completed or cancelled
+export type CompleteHikeResponseDTO = RegisterHikeResponseDTO;
