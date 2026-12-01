@@ -293,6 +293,17 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required permissions
   - `500 Internal Server Error`: unexpected server error
 
+### GET /hikes/active - View the active hikes
+
+- **Description:** returns the hikes in progress of all hikers (departed and not completed yet), so the staff can monitor their expected return times. Overdue hikes are included and flagged
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Responses:**
+  - `200 OK`: returns the active hikes ordered by `expectedReturnAt` (earliest first, so overdue hikes come first), or `[]` if none. Each hike includes `id`, `hiker` (`id`, `fullname`, `mobileNumber`, `emergencyContact`, which is `null` if not provided), `destination`, `route`, `passagePoints` (in route order), `plannedDepartureAt`, `expectedReturnAt` and `overdue` (`true` if `expectedReturnAt` has passed)
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
 ### POST /hikes/:hikeId/completion - Confirm the end of a hike
 
 - **Description:** marks a hike of the authenticated hiker as completed at the current time, so the hut knows no follow-up action is required. If the hike has not started yet (current time before `plannedDepartureAt`), it is marked as cancelled. A hike can be completed only once

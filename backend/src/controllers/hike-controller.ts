@@ -1,7 +1,8 @@
-import { completeHike, getHikeById, getPopularHikes, saveHike } from '../dao/hike-dao';
+import { getActiveHikes, completeHike, getHikeById, getPopularHikes, saveHike } from '../dao/hike-dao';
 import { inTransaction } from '../database/database';
 import type {
     CompleteHikeResponseDTO,
+    ActiveHikeResponseDTO,
     GetPopularHikesRequestDTO,
     PopularHikeResponseDTO,
     RegisterHikeRequestDTO,
@@ -12,7 +13,7 @@ import { ConflictError } from '../models/errors/conflict-error';
 import { ForbiddenError } from '../models/errors/forbidden-error';
 import { NotFoundError } from '../models/errors/notfound-error';
 import { toTimestamp } from '../services/date-service';
-import { hikeToResponseDTO, popularHikeToResponseDTO } from '../services/mapper-service';
+import { activeHikeToResponseDTO, hikeToResponseDTO, popularHikeToResponseDTO } from '../services/mapper-service';
 
 /**
  * Registers a planned hike for the authenticated hiker.
@@ -45,6 +46,15 @@ export const registerHike = (
  * @returns The predefined hikes ordered by destination, with their passage points in route order.
  */
 export const listPopularHikes = ({limit}: GetPopularHikesRequestDTO): PopularHikeResponseDTO[] => getPopularHikes(limit).map(popularHikeToResponseDTO)
+
+/**
+ * Retrieves the hikes in progress of all hikers, so the staff can monitor their expected return times.
+ * A hike is in progress if it has departed and is not completed yet; overdue hikes are included.
+ * @returns The active hikes with their hiker's contacts and passage points in route order,
+ * earliest expected return first, so overdue hikes come first (empty if none).
+ */
+export const listActiveHikes = (): ActiveHikeResponseDTO[] =>
+    getActiveHikes(new Date()).map(activeHikeToResponseDTO);
 
 /**
  * Marks a hike of the authenticated hiker as completed at the current time.
