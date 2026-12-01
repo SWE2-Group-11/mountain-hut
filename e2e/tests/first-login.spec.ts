@@ -1,4 +1,5 @@
 import { expect, test, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test';
+import { pickDate } from './helpers/booking-calendar';
 
 // MH-171 - First login after employee registration (backend MH-172, UI MH-173).
 // Requirement (MH-07 clarification): an account created by staff gets a random password that is told to
@@ -129,17 +130,6 @@ const fillChangePassword = async (page: Page, current: string, next: string, rep
   await page.getByRole('button', { name: 'Save and continue' }).click();
 };
 
-/** Picks today + n days in the calendar of the booking form, moving month by month. */
-const pickDay = async (page: Page, n: number) => {
-  const today = new Date();
-  const target = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
-  const months = (target.getFullYear() - today.getFullYear()) * 12 + target.getMonth() - today.getMonth();
-  for (let i = 0; i < months; i++) {
-    await page.getByRole('button', { name: 'Next month' }).click();
-  }
-  await page.getByRole('button', { name: String(target.getDate()), exact: true }).click();
-};
-
 /** The Mailpit messages to `to` received since `since`. */
 const emailsTo = async (to: string, since: Date): Promise<MailpitSummary[]> => {
   const mailpit = await newApi();
@@ -248,7 +238,7 @@ test.describe('First login after employee registration (MH-171)', () => {
     await fillChangePassword(page, hiker.initialPassword, NEW_PASSWORD);
 
     await expect(page).toHaveURL(/\/book-table$/);
-    await pickDay(page, ownDayOffset(1));
+    await pickDate(page, ownDay(1));
     await page.getByRole('button', { name: /^13:00/ }).click();
     await page.getByRole('button', { name: 'Book Table' }).click();
     await expect(page.getByText(/Booking #\d+ confirmed/)).toBeVisible();

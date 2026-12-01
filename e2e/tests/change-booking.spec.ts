@@ -1,4 +1,5 @@
 import { expect, test, request as apiRequest, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { MONTHS, pickDate } from './helpers/booking-calendar';
 
 // User story MH-06 - Change a booking.
 // A hiker changes the date, time, party size or food needs of a booking from "My bookings".
@@ -23,11 +24,6 @@ const HIKER_NAME = 'Mia Change';
 // period of time: during this window Mailpit is polled and the number of emails must not change.
 const NO_MORE_EMAILS_WINDOW_MS = 3_000;
 const MAILPIT_POLL_INTERVAL_MS = 250;
-
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
 
 type Requirement = { hasAllergies: boolean; details: string };
 type Seating = { table_number: number; assigned_seats: number };
@@ -235,22 +231,6 @@ const reloadMyBookings = async (page: Page) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: 'My bookings' })).toBeVisible();
   await expect(page.getByText('Loading your bookings...')).toHaveCount(0);
-};
-
-/** Picks a day in a calendar (change form or booking form), moving month by month from the one shown. */
-const pickDate = async (scope: Page | Locator, date: string) => {
-  const [year, month, day] = date.split('-').map(Number);
-  const target = year * 12 + month - 1;
-  const shownMonth = scope.getByText(new RegExp(`^(${MONTHS.join('|')}) \\d{4}$`));
-  for (let i = 0; i < 24; i++) {
-    const text = (await shownMonth.textContent()) ?? '';
-    const [name, shownYear] = text.split(' ');
-    const shown = Number(shownYear) * 12 + MONTHS.indexOf(name);
-    if (shown === target) break;
-    await scope.getByRole('button', { name: shown < target ? 'Next month' : 'Previous month' }).click();
-    await expect(shownMonth).not.toHaveText(text);
-  }
-  await scope.getByRole('button', { name: String(day), exact: true }).click();
 };
 
 const timeButton = (scope: Page | Locator, start: string) =>

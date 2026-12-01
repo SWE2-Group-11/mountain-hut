@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { formatLocalDate, pickDate } from './helpers/booking-calendar';
 
 // Mailpit started by playwright.config.ts (or the docker compose one)
 const MAILPIT_API = 'http://localhost:8025/api/v1';
@@ -47,17 +48,6 @@ const login = async (page: Page, email: string) => {
 const apiLogin = async (api: APIRequestContext, email: string) => {
   const response = await api.post(`${API}/session`, { data: { email, password: PASSWORD } });
   expect(response.ok(), `login as ${email}`).toBeTruthy();
-};
-
-/** Picks today + n days in the calendar of the booking form, moving month by month. */
-const pickDay = async (page: Page, n: number) => {
-  const today = new Date();
-  const target = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
-  const months = (target.getFullYear() - today.getFullYear()) * 12 + target.getMonth() - today.getMonth();
-  for (let i = 0; i < months; i++) {
-    await page.getByRole('button', { name: 'Next month' }).click();
-  }
-  await page.getByRole('button', { name: String(target.getDate()), exact: true }).click();
 };
 
 /** "MH-000042" from the booking ID. */
@@ -131,10 +121,7 @@ test.describe('Booking confirmation email', () => {
 
     await login(page, LAURA);
     await expect(page).toHaveURL(/\/book-table$/);
-    if (tomorrow.getMonth() !== today.getMonth()) {
-      await page.getByRole('button', { name: 'Next month' }).click();
-    }
-    await page.getByRole('button', { name: String(tomorrow.getDate()), exact: true }).click();
+    await pickDate(page, formatLocalDate(tomorrow));
     await page.getByRole('button', { name: /^19:30/ }).click();
     await page.getByRole('button', { name: 'Increase party size' }).click();
     // The party size the hiker sees before booking is the one the email must report
@@ -183,7 +170,7 @@ test.describe('Booking confirmation email', () => {
     const since = new Date(Date.now() - 1000);
     await login(page, LAURA);
     await expect(page).toHaveURL(/\/book-table$/);
-    await pickDay(page, REQUIREMENTS_DAY_OFFSET);
+    await pickDate(page, REQUIREMENTS_DAY);
     await page.getByRole('button', { name: new RegExp(`^${REQUIREMENTS_SLOTS.fromForm[0]}`) }).click();
     await page.getByRole('button', { name: 'Increase party size' }).click();
     await expect(page.getByText(/^\d+ (Person|People)$/)).toHaveText('3 People');
