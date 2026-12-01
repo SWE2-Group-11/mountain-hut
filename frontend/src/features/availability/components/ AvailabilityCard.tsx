@@ -7,6 +7,7 @@ import { formatLocalDate } from '../../reservation/hooks/useReservation';
 import { buildBookingLink } from '../../reservation/utils/bookingPrefill';
 import { useAuth } from '../../auth/useAuth';
 import { buildStaffReservationLink } from '../../staff-reservation/utils/staffBookingLink';
+import { MealMenu } from '../../meal-menu/components/MealMenu';
 
 const LABEL = 'block text-xs font-bold uppercase tracking-wider text-[#5A6865] mb-2';
 const CONTROL_BUTTON =
@@ -20,6 +21,7 @@ export const AvailabilityCard: React.FC = () => {
     selectedTime,
     partySize,
     slots,
+    selectedSlot,
     slotsLoading,
     slotsError,
     maxPartySize,
@@ -93,6 +95,13 @@ export const AvailabilityCard: React.FC = () => {
                 );
               })}
             </div>
+          )}
+          {!slotsLoading && !slotsError && slots.length > 0 && (
+            selectedSlot ? (
+              <MealMenu menu={selectedSlot.menu} title={`Menu at ${selectedSlot.start_time}`} className="mt-3" />
+            ) : (
+              <p className="mt-3 text-xs text-[#7C8885]">Choose a time to see its menu.</p>
+            )
           )}
         </div>
 

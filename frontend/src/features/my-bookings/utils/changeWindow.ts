@@ -70,6 +70,7 @@ export const slotOptionsFor = (slots: Slot[], booking: Reservation, dateKey: str
           duration: 0,
           total_seats: booking.partySize,
           available_seats: booking.partySize,
+          menu: booking.menu ?? null,
         },
       ];
   return [...withOwn].sort((a, b) => a.start_time.localeCompare(b.start_time));
