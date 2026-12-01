@@ -1,14 +1,17 @@
 import express, { type Request, type Response } from "express";
-import { listActiveHikes, listPopularHikes, registerHike } from "../controllers/hike-controller";
+import { listActiveHikes, confirmHikeCompletion, listPopularHikes, registerHike } from "../controllers/hike-controller";
 import {
     GetPopularHikesRequestSchema,
+    HikeIdParamsSchema,
     RegisterHikeRequestSchema,
     type ActiveHikeResponseDTO,
+    type CompleteHikeResponseDTO,
+    type HikeIdParamsDTO,
     type PopularHikeResponseDTO,
     type RegisterHikeResponseDTO
 } from "../models/dto/hike-dto";
 import { requireRole } from "../services/auth-service";
-import { validateBody, validateQuery } from "../services/middleware-service";
+import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
 
 const router = express.Router();
 
@@ -23,7 +26,7 @@ router.post(
     }
 );
 
-// List predefined hikes fro the registration form
+// List predefined hikes for the registration form
 router.get(
     "/popular",
     requireRole("hiker"),
@@ -39,6 +42,17 @@ router.get(
     requireRole("employee", "warden"),
     (_req: Request, res: Response<ActiveHikeResponseDTO[]>) => {
         res.json(listActiveHikes());
+    }
+);
+
+// Confirm the end of a hike of the authenticated hiker (cancelled if confirmed before departure)
+router.post(
+    "/:hikeId/completion",
+    requireRole("hiker"),
+    validateParams(HikeIdParamsSchema),
+    (req: Request, res: Response<CompleteHikeResponseDTO>) => {
+        const { hikeId } = req.parsedParams as HikeIdParamsDTO;
+        res.json(confirmHikeCompletion(req.user!.id, hikeId));
     }
 );
 
