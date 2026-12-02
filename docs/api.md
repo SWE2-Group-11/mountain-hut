@@ -278,7 +278,7 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### PUT /slots/menu - Define the menu of a slot
 
-- **Description:** sets the menu of an existing slot, replacing the previous one. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent
+- **Description:** sets the menu of an existing slot, replacing the previous one, or removes it. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent. The menu can be set, changed or removed only before the slot starts (in the hut timezone); after that it stays as it was
 - **Authentication:** required
 - **Permissions:** employee, warden
 - **Request body:**
@@ -287,7 +287,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `menu`: required, Markdown string of at most 5000 characters with at least one non-space character (stored as sent, not trimmed), or `null` to remove the menu
 - **Responses:**
   - `200 OK`: returns the updated slot menu (`date`, `startTime`, `menu`)
-  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters
+  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters, or the slot has already started
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
   - `404 Not Found`: the slot does not exist
