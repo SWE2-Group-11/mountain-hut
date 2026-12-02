@@ -35,7 +35,7 @@ They are the main safety net. One file per feature or component (`<feature/compo
 - Cover every acceptance criterion of the story with at least one test
 - Access: every endpoint is tested with every role (visitor, hiker, employee, warden) in the file of its feature
 - Validation: one test per rule of each field the API defines. A required field gets a test where it is missing, each limit of a range gets its own (for example `password` "required, 8 to 128 characters": missing, 7 characters, 129 characters). Do not test `zod`'s own checks (wrong type, not an object, unknown field stripped).
-- Check results through the API (a follow-up `GET`) when it exposes them. Read the database only for effects no endpoint shows (a password hash, a stored reset token, "nothing was saved after a refused request").
+- Check results through the API (a follow-up `GET`) when it exposes them. Read the database only for effects no endpoint shows (a password hash, a stored reset token, "nothing was saved after a refused request"). Write to the database directly only to set up data that no endpoint can create (a slot without tables, a booking in a past week); otherwise create it through the API.
 - An exception is made for external collaborators, such as the mail sender service. Mock `notifications/mail-sender` with the shared fake (`vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"))`) and assert on its `inbox`, including that none was sent. To prove that nothing was sent without waiting, trigger a later email that must be sent and check that it is the only one in the inbox (emails go out in request order).
 
 ### E2E tests
