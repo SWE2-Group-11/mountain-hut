@@ -36,6 +36,12 @@ const menuInDb = (date: string, startTime: string): string | null | undefined =>
     db.prepare<[string, string], { menu: string | null }>("SELECT menu FROM slot WHERE date = ? AND start_time = ?")
         .get(date, startTime)?.menu;
 
+/** The menu of a slot as the public list of slots shows it. */
+const menuOf = async (date: string, startTime: string): Promise<string | null | undefined> => {
+    const res = await request(app).get(SLOTS_URL).query({ date });
+    return res.body.find((s: { start_time: string }) => s.start_time === startTime)?.menu;
+};
+
 const slotCount = (): number =>
     db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM slot").get()!.n;
 
@@ -303,8 +309,11 @@ describe("Define menus", () => {
             });
 
             it("keeps listing a menu while at least one slot still has it", async () => {
+                // MH-105: the removal is checked before the list is read
                 const staff = await loginAs(EMPLOYEE);
-                await staff.put(MENU_URL).send({ date: D1, startTime: "12:00", menu: null });
+                const removed = await staff.put(MENU_URL).send({ date: D1, startTime: "12:00", menu: null });
+                expect(removed.status).toBe(200);
+                expect(await menuOf(D1, "12:00")).toBeNull();
 
                 const res = await staff.get(MENUS_URL);
 
@@ -337,8 +346,11 @@ describe("Define menus", () => {
 
         describe("filters", () => {
             it("keeps only the menus of slots from the date given", async () => {
+                // MH-105: the menu is saved before the filter is applied
                 const staff = await loginAs(EMPLOYEE);
-                await staff.put(MENU_URL).send({ date: D2, startTime: "12:00", menu: NEW_MENU });
+                const saved = await staff.put(MENU_URL).send({ date: D2, startTime: "12:00", menu: NEW_MENU });
+                expect(saved.status).toBe(200);
+                expect(await menuOf(D2, "12:00")).toBe(NEW_MENU);
 
                 const res = await staff.get(MENUS_URL).query({ from: D2 });
 
@@ -346,8 +358,11 @@ describe("Define menus", () => {
             });
 
             it("keeps only the menus of slots up to the date given", async () => {
+                // MH-105: the D2 menu must exist, or the "to" filter would not be tested
                 const staff = await loginAs(EMPLOYEE);
-                await staff.put(MENU_URL).send({ date: D2, startTime: "12:00", menu: NEW_MENU });
+                const saved = await staff.put(MENU_URL).send({ date: D2, startTime: "12:00", menu: NEW_MENU });
+                expect(saved.status).toBe(200);
+                expect(await menuOf(D2, "12:00")).toBe(NEW_MENU);
 
                 const res = await staff.get(MENUS_URL).query({ to: D1 });
 
