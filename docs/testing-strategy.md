@@ -14,11 +14,11 @@ Most of the effort goes into integration tests. They run the real backend and a 
 
 | Level | What is tested |
 |---|---|
-| Unit | Business logic and shared utilities inside `backend/src/domain/`, `backend/src/controllers/` and `backend/src/services/` |
+| Unit | Business logic and shared utilities inside `backend/src/domain/`, `backend/src/controllers/` and `backend/src/services/`, along email delivery in `backend/sr/notification` |
 | Integration | Routers, including the HTTP layer |
 | E2E | Frontend and backend together |
 
-The frontend has no unit or integration tests: it is tested only through E2E.
+DAOs and DTOs have no tests on their own: coverage will come from integration testing. Similarly the frontend has no unit or integration tests: it is tested only through E2E.
 
 ### Unit tests
 
