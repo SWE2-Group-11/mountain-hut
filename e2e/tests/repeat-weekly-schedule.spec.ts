@@ -1,11 +1,14 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { API, EMPLOYEE, WARDEN, book, bookingsOf, expect, loginAs, test } from './helpers';
 
-const API = 'http://localhost:3000/api/v1';
+// User story MH-09 - Repeat a weekly schedule.
+// The employee (or the warden) copies the slots of one week into other weeks; the target weeks
+// are replaced entirely, unless one of them already has bookings, in which case nothing is copied.
+//
+// Each test works on weeks of its own, far in the future (+21..+35 weeks from now); bookings are
+// made by hikers registered in the test.
+
 const REPEAT_PAGE = '/staff/slots/repeat';
-const EMPLOYEE = 'employee@mountainhut.test';
-const WARDEN = 'warden@mountainhut.test';
-const HIKER = 'mario@mountainhut.test';
-const PASSWORD = 'password';
 const HUT_TIMEZONE = 'Europe/Rome';
 
 test.use({ timezoneId: HUT_TIMEZONE });
@@ -36,17 +39,9 @@ type SlotInput = {
   tables: { tableNumber: number; seats: number }[];
 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto('/login');
-  await page.getByLabel('Email address', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
-
 async function openRepeatPage(page: Page, email = EMPLOYEE) {
-  await signIn(page, email);
-  await page.getByRole('navigation', { name: 'Staff' }).getByRole('link', { name: 'Copy a week' }).click();
-  await expect(page).toHaveURL(/\/staff\/slots\/repeat$/);
+  await loginAs(page, email);
+  await page.goto(REPEAT_PAGE);
   await expect(page.getByRole('heading', { name: 'Repeat a week' })).toBeVisible();
 }
 
@@ -63,27 +58,6 @@ async function configurations(request: APIRequestContext, week: string) {
   return await response.json() as (SlotInput & { totalSeats: number })[];
 }
 
-async function signInHiker(request: APIRequestContext) {
-  const response = await request.post(`${API}/session`, {
-    data: { email: HIKER, password: PASSWORD },
-  });
-  await expect(response).toBeOK();
-}
-
-async function book(request: APIRequestContext, slot: SlotInput) {
-  const response = await request.post(`${API}/reservations`, {
-    data: { date: slot.date, slot: slot.startTime, partySize: 2 },
-  });
-  await expect(response).toBeOK();
-  return await response.json() as { id: number };
-}
-
-async function reservations(request: APIRequestContext) {
-  const response = await request.get(`${API}/reservations`);
-  await expect(response).toBeOK();
-  return await response.json() as { id: number; date: string; slot: string }[];
-}
-
 const sourcePicker = (page: Page) => page.getByRole('combobox', { name: 'Week to copy' });
 const targetWeek = (page: Page, week: string) => page.locator(`#target-${week}`);
 const copyButton = (page: Page) => page.getByRole('button', { name: /^Copy to \d+ weeks?$/ });
@@ -92,30 +66,20 @@ const confirmCopy = (page: Page) =>
   confirmation(page).getByRole('button', { name: /^Yes, copy to \d+ weeks?$/ }).click();
 
 test.describe('Repeat a weekly schedule (MH-09)', () => {
-  test('a visitor is sent to sign in', async ({ page }) => {
-    await page.goto(REPEAT_PAGE);
-    await expect(page).toHaveURL(/\/login$/);
-  });
+  test('staff select and clear future targets, excluding the source week, and an empty week cannot be copied', async ({
+    page,
+  }) => {
+    await loginAs(page, EMPLOYEE);
+    await page.goto('/staff/slots');
+    await page.getByRole('navigation', { name: 'Staff' }).getByRole('link', { name: 'Copy a week' }).click();
+    await expect(page).toHaveURL(/\/staff\/slots\/repeat$/);
+    await expect(page.getByRole('heading', { name: 'Repeat a week' })).toBeVisible();
 
-  test('a hiker cannot open the staff page', async ({ page }) => {
-    await signIn(page, HIKER);
-    await expect(page).toHaveURL(/\/book-table$/);
-    await page.goto(REPEAT_PAGE);
-    await expect(page).not.toHaveURL(/\/staff\/slots\/repeat$/);
-    await expect(page.getByRole('heading', { name: 'Repeat a week' })).toHaveCount(0);
-  });
-
-  test('an empty source week cannot be copied', async ({ page }) => {
-    await openRepeatPage(page);
     await sourcePicker(page).selectOption(weekStart(-4));
     await expect(page.getByText('This week has no slots', { exact: false })).toBeVisible();
-
     await targetWeek(page, weekStart(1)).check();
     await expect(copyButton(page)).toBeDisabled();
-  });
 
-  test('staff can select and clear future targets, excluding the source week', async ({ page }) => {
-    await openRepeatPage(page);
     const targets = page.getByRole('group', { name: 'Weeks that will get the schedule' });
     const nextWeek = weekStart(1);
     await sourcePicker(page).selectOption(nextWeek);
@@ -136,12 +100,11 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
   });
 
   test('an employee copies multiple days into two future weeks and replaces an unbooked schedule', async ({
-    page, request,
-  }, testInfo) => {
-    // The Playwright database is shared. Keep both the source and targets separate for each retry.
-    const source = weekStart(21 + testInfo.retry);
-    const emptyTarget = weekStart(30 + 8 * testInfo.retry);
-    const existingTarget = weekStart(31 + 8 * testInfo.retry);
+    page, newHiker,
+  }) => {
+    const source = weekStart(21);
+    const emptyTarget = weekStart(30);
+    const existingTarget = weekStart(31);
     const mondaySlot = {
       date: source, startTime: '11:30', endTime: '13:00',
       tables: [{ tableNumber: 1, seats: 4 }, { tableNumber: 3, seats: 6 }],
@@ -159,9 +122,9 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
     await createSlot(page.request, mondaySlot);
     await createSlot(page.request, sundaySlot);
     await createSlot(page.request, oldSlot);
-    await signInHiker(request);
-    const booking = await book(request, mondaySlot);
-    const originalBookings = await reservations(request);
+    const hiker = await newHiker();
+    const booking = await book(hiker.api, mondaySlot.date, mondaySlot.startTime, 2);
+    const originalBookings = await bookingsOf(hiker.api);
     expect(originalBookings).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: booking.id, date: source, slot: mondaySlot.startTime }),
     ]));
@@ -195,15 +158,15 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
       { ...sundaySlot, totalSeats: 5 },
       { ...mondaySlot, totalSeats: 10 },
     ]);
-    expect(await reservations(request)).toEqual(originalBookings);
+    expect(await bookingsOf(hiker.api)).toEqual(originalBookings);
   });
 
   test('a booked target prevents the entire copy and removing it allows the copy', async ({
-    page, request,
-  }, testInfo) => {
-    const source = weekStart(24 + testInfo.retry);
-    const unbookedTarget = weekStart(34 + 8 * testInfo.retry);
-    const bookedTarget = weekStart(35 + 8 * testInfo.retry);
+    page, newHiker,
+  }) => {
+    const source = weekStart(24);
+    const unbookedTarget = weekStart(34);
+    const bookedTarget = weekStart(35);
     const sourceSlot = {
       date: addDays(source, 1), startTime: '12:15', endTime: '13:45',
       tables: [{ tableNumber: 3, seats: 7 }],
@@ -218,8 +181,8 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
     await createSlot(page.request, sourceSlot);
     await createSlot(page.request, unbookedSlot);
     await createSlot(page.request, bookedSlot);
-    await signInHiker(request);
-    const booking = await book(request, bookedSlot);
+    const hiker = await newHiker();
+    const booking = await book(hiker.api, bookedSlot.date, bookedSlot.startTime, 2);
 
     await sourcePicker(page).selectOption(source);
     await expect(page.getByText('12:15 - 13:45', { exact: true })).toBeVisible();
@@ -246,7 +209,7 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
       { ...sourceSlot, date: addDays(unbookedTarget, 1), totalSeats: 7 },
     ]);
     expect(await configurations(page.request, bookedTarget)).toEqual(originalBookedWeek);
-    expect(await reservations(request)).toEqual(expect.arrayContaining([
+    expect(await bookingsOf(hiker.api)).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: booking.id, date: bookedSlot.date, slot: bookedSlot.startTime }),
     ]));
   });

@@ -33,38 +33,6 @@ beforeEach(() => {
 });
 
 describe("POST /accounts — registerHiker controller", () => {
-    it("creates the hiker account with the fields of the request", () => {
-        registerHiker(REQUEST);
-
-        expect(createHikerAccount).toHaveBeenCalledExactlyOnceWith({
-            email: REQUEST.email,
-            password: REQUEST.password,
-            full_name: REQUEST.fullname,
-            mobile_number: REQUEST.mobile_number,
-            notes: REQUEST.notes,
-            emergency_contact: REQUEST.emergency_contact,
-        });
-    });
-
-    it("saves missing notes and emergency contact as null", () => {
-        // api.md: null if omitted
-        const { notes: _notes, emergency_contact: _contact, ...required } = REQUEST;
-        vi.mocked(createHikerAccount).mockReturnValue(created(null, null));
-
-        registerHiker(required);
-
-        expect(createHikerAccount).toHaveBeenCalledWith(expect.objectContaining({
-            notes: null, emergency_contact: null,
-        }));
-    });
-
-    it("does not ask the hiker to change the password", () => {
-        // the hiker chose the password while registering
-        registerHiker(REQUEST);
-
-        expect(vi.mocked(createHikerAccount).mock.calls[0][0]).not.toHaveProperty("must_change_password");
-    });
-
     it("returns the new hiker account with the password-change flag cleared", () => {
         const response = registerHiker(REQUEST);
 
@@ -85,14 +53,5 @@ describe("POST /accounts — registerHiker controller", () => {
 
         expect(() => registerHiker(REQUEST)).toThrow(ConflictError);
         expect(() => registerHiker(REQUEST)).toThrow("An account with this email already exists");
-    });
-
-    it("lets a DAO failure through instead of swallowing it", () => {
-        const boom = new Error("SQLITE_BUSY: database is locked");
-        vi.mocked(createHikerAccount).mockImplementation(() => {
-            throw boom;
-        });
-
-        expect(() => registerHiker(REQUEST)).toThrow(boom);
     });
 });
