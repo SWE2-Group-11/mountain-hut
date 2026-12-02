@@ -3,9 +3,9 @@ import request from "supertest";
 import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { db } from "../../database/database";
-import { clearInbox, inbox } from "../fake-mail-sender";
+import { clearInbox } from "../fake-mail-sender";
 import {
-    resetTestDatabase, dayFromToday, huTime, loginAs, createHikerWithoutBookings,
+    resetTestDatabase, dayFromToday, huTime, loginAs, createHikerWithoutBookings, expectOnlyNextConfirmation,
     MARIO, EMPLOYEE, NEW_HIKER,
 } from "../helpers";
 
@@ -191,7 +191,7 @@ describe("Reserve for a hiker - integration", () => {
         });
 
         // The staff email catches a duplicate check that only looks at hiker profiles.
-        it.each([MARIO, EMPLOYEE])("rejects the already registered email %s without writes", async (email) => {
+        it.each([MARIO, EMPLOYEE])("rejects the already registered email %s without writes or emails", async (email) => {
             const before = databaseState();
 
             const res = await staff.post(RESERVATIONS_URL).send(book({ ...REGISTERED, email: ` ${email.toUpperCase()} ` }));
@@ -199,6 +199,7 @@ describe("Reserve for a hiker - integration", () => {
             expect(res.status).toBe(409);
             expect(res.body).toEqual(errorBody(409));
             expect(databaseState()).toEqual(before);
+            await expectOnlyNextConfirmation(newHiker, tomorrow);
         });
     });
 
@@ -228,6 +229,7 @@ describe("Reserve for a hiker - integration", () => {
             expect(res.status).toBe(409);
             expect(res.body).toEqual(errorBody(409));
             expect(databaseState()).toEqual(before);
+            await expectOnlyNextConfirmation(newHiker, tomorrow);
         });
 
         it("rejects an existing hiker id belonging to a staff account", async () => {
@@ -292,11 +294,7 @@ describe("Reserve for a hiker - integration", () => {
             const res = await staff.post(RESERVATIONS_URL).send(book({ mode: "existing", hikerId: accountId(MARIO) }));
             expect(res.status).toBe(201);
 
-            // Emails are sent in request order: once the confirmation of a later hiker
-            // booking has arrived, an email of the staff booking would be there too.
-            expect((await newHiker.post(RESERVATIONS_URL).send(book({}, 1))).status).toBe(201);
-            await vi.waitFor(() => expect(inbox.map((message) => message.to)).toContain(NEW_HIKER));
-            expect(inbox.map((message) => message.to)).toEqual([NEW_HIKER]);
+            await expectOnlyNextConfirmation(newHiker, tomorrow);
         });
     });
 });

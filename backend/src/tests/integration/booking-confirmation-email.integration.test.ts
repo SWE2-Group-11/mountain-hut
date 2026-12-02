@@ -4,7 +4,7 @@ import { DateTime } from "luxon";
 import { MAIL_FROM } from "../../config/mail-config";
 import { clearInbox, failNextSend, inbox } from "../fake-mail-sender";
 import {
-    resetTestDatabase, dayFromToday, loginAs, createHikerWithoutBookings,
+    resetTestDatabase, dayFromToday, loginAs, createHikerWithoutBookings, expectOnlyNextConfirmation,
     MARIO, LAURA, NEW_HIKER,
 } from "../helpers";
 
@@ -31,17 +31,6 @@ let laura: TestAgent;
 /** The email is sent in the background after the response: wait until it reaches the inbox. */
 const waitForEmails = (count: number) =>
     vi.waitFor(() => expect(inbox).toHaveLength(count));
-
-/**
- * Proves a rejected request scheduled no email: confirmations are sent in request order
- * (setImmediate is FIFO), so once a later valid booking has been confirmed, any email of
- * the rejected request would already be in the inbox.
- */
-const expectOnlyNextBookingConfirmed = async () => {
-    expect((await hiker.post(RESERVATIONS_URL).send({ date: tomorrow, slot: "13:00", partySize: 1 })).status).toBe(201);
-    await vi.waitFor(() => expect(inbox.map((m) => m.to)).toContain(NEW_HIKER));
-    expect(inbox.map((m) => m.to)).toEqual([NEW_HIKER]);
-};
 
 describe("Booking confirmation email - integration", () => {
     const book = (slot: string, partySize: number, date = tomorrow) => ({ date, slot, partySize });
@@ -130,7 +119,7 @@ describe("Booking confirmation email - integration", () => {
             expect(res.status).toBe(201);
             const bookings = await mario.get(RESERVATIONS_URL);
             expect(bookings.body).toContainEqual(expect.objectContaining({ id: res.body.id }));
-            await expectOnlyNextBookingConfirmed();
+            await expectOnlyNextConfirmation(hiker, tomorrow);
             // The log is the only trace of a confirmation that never reached the hiker: no endpoint shows it
             expect(errorLog).toHaveBeenCalledWith(
                 `Booking confirmation failed for booking ${res.body.id}:`,
@@ -144,7 +133,7 @@ describe("Booking confirmation email - integration", () => {
             const res = await mario.post(RESERVATIONS_URL).send(book("13:00", 17)); // only 16 free
 
             expect(res.status).toBe(409);
-            await expectOnlyNextBookingConfirmed();
+            await expectOnlyNextConfirmation(hiker, tomorrow);
         });
     });
 });
