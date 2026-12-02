@@ -66,11 +66,16 @@ As a result, functions of the family `.toHaveBeenCalled*()` are heavily discoura
 
 ### Test data and isolation
 
-| Level | Rule |
-|---|---|
-| Unit | No database. Build the input in the test. |
-| Integration | `resetTestDatabase()` before each test; the fixed seed is in `backend/src/tests/fixtures/seed.sql`. Log each role in once per file (`beforeAll`): sessions live in memory and survive the reset. Tests that log out or change a password log in on their own. Fake the clock with `vi.setSystemTime` when a rule depends on the time. |
-| E2E | Each spec works on its own days (today + an offset that no other spec uses, listed in `e2e/tests/helpers.ts`). Tests run in parallel also inside a spec, so tests of the same spec use different days or non-overlapping slots. Create data through the API, not the UI. Log in through the API unless login is what the test is about. |
+- **Unit**:
+  - No database.
+  - Build the input in the test.
+- **Integration**:
+  - `resetTestDatabase()` before each test; the fixed seed is in `backend/src/tests/fixtures/seed.sql`.
+  - Log each role in once per file (`beforeAll`): sessions live in memory and survive the reset. Tests that log out or change a password log in on their own.
+  - When a rule depends on the time, fake only the date (`vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime`). Restore it with `vi.useRealTimers()` in `afterEach`.
+- **E2E**:
+  - Create data through the API, not the UI. Log in through the API unless login is what the test is about.
+  - Each spec works on its own days (today + an offset that no other spec uses, listed in `e2e/tests/helpers.ts`). Tests run in parallel also inside a spec, so tests of the same spec use different days or non-overlapping slots. 
 
 ### Time
 
