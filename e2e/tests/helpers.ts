@@ -225,7 +225,7 @@ export const timeButton = (scope: Page | Locator, start: string) =>
 export const setPartySize = async (scope: Page | Locator, n: number, { lowercase = false } = {}) => {
   const [one, many] = lowercase ? ['person', 'people'] : ['Person', 'People'];
   const counter = scope.getByText(new RegExp(`^\\d+ (${one}|${many})$`));
-  let current = parseInt((await counter.textContent()) ?? '', 10);
+  let current = Number.parseInt((await counter.textContent()) ?? '', 10);
   while (current !== n) {
     const step = current < n ? 1 : -1;
     await scope.getByRole('button', { name: step > 0 ? 'Increase party size' : 'Decrease party size' }).click();
