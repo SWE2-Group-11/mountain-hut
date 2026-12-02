@@ -245,6 +245,37 @@ Base URL: `http://localhost:3000/api/v1`
   - `409 Conflict`: a target week already has reservations, so its schedule cannot be replaced; nothing was copied
   - `500 Internal Server Error`: unexpected server error
 
+### POST /hikes - Register a hike
+
+- **Description:** registers a planned hike for the authenticated hiker before departure
+- **Authentication:** required
+- **Permissions:** hiker
+- **Request body:**
+  - `destination`: required non-blank string, name of the destination
+  - `route`: required non-blank string, description of the route
+  - `passagePoints`: optional array of non-blank strings, in route order. Defaults to `[]`
+  - `plannedDepartureAt`: required future departure time in UTC, formatted `YYYY-MM-DDTHH:mm:ssZ`
+  - `expectedReturnAt`: required expected return time in the same format, later than `plannedDepartureAt`
+- **Responses:**
+  - `201 Created`: returns the registered hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). `completedAt` is `null`
+  - `400 Bad Request`: malformed JSON, missing or invalid fields, or the planned departure time has already been reached
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /hikes/popular - Get predefined hikes
+
+- **Description:** returns predefined hikes that can be reused when registering a hike
+- **Authentication:** required
+- **Permissions:** hiker
+- **Query parameters:**
+  - `limit`: optional positive integer, maximum number of hikes to return. If omitted, returns all predefined hikes
+- **Responses:**
+  - `200 OK`: returns the list of predefined hikes ordered by destination, then by `id`, or `[]` if none exist. Each hike includes `id`, `destination`, `route` and `passagePoints`
+  - `400 Bad Request`: invalid `limit`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+
 ### PUT /slots/menu - Define the menu of a slot
 
 - **Description:** sets the menu of an existing slot, replacing the previous one. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent
@@ -291,4 +322,32 @@ Base URL: `http://localhost:3000/api/v1`
   - `400 Bad Request`: missing or invalid date
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /hikes/active - View the active hikes
+
+- **Description:** returns the hikes in progress of all hikers (departed and not completed yet), so the staff can monitor their expected return times. Overdue hikes are included and flagged
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Responses:**
+  - `200 OK`: returns the active hikes ordered by `expectedReturnAt` (earliest first, so overdue hikes come first), or `[]` if none. Each hike includes `id`, `hiker` (`id`, `fullname`, `mobileNumber`, `emergencyContact`, which is `null` if not provided), `destination`, `route`, `passagePoints` (in route order), `plannedDepartureAt`, `expectedReturnAt` and `overdue` (`true` if `expectedReturnAt` has passed)
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
+### POST /hikes/:hikeId/completion - Confirm the end of a hike
+
+- **Description:** marks a hike of the authenticated hiker as completed at the current time, so the hut knows no follow-up action is required. If the hike has not started yet (current time before `plannedDepartureAt`), it is marked as cancelled. A hike can be completed only once
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `hikeId`: required positive integer, hike identifier
+- **Request body:** none
+- **Responses:**
+  - `200 OK`: returns the updated hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). The hike is cancelled if `completedAt` is before `plannedDepartureAt`
+  - `400 Bad Request`: invalid `hikeId`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
+  - `404 Not Found`: the hike does not exist
+  - `409 Conflict`: the hike is already completed or cancelled
   - `500 Internal Server Error`: unexpected server error
