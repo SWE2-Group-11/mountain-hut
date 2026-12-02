@@ -9,7 +9,7 @@ import { test as base, expect, type APIRequestContext, type Locator, type Page }
 //
 //   +5 book-table          +10..+19 define-slot-capacity     +30, +31 check-availability
 //   +40 party-requirements  +50 booking-confirmation-email   +60 reserve-for-hiker
-//   +80 auto-booking-after-login   +100 first-login   +120 cancel-booking   +140, +141 change-booking
+//   +80 auto-booking-after-login   +90 view-meal-details   +100 first-login   +120 cancel-booking   +140, +141 change-booking
 //   weeks +21..+35 repeat-weekly-schedule (days ~+147..+251)
 //   +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
 //
