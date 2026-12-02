@@ -233,6 +233,7 @@ export function useReservation() {
   return {
     ...state,
     slots,
+    selectedSlot,
     slotsLoading,
     slotsError,
     maxAvailableSeats,
