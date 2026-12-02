@@ -18,6 +18,7 @@ import {
  * T1 = 4, T2 = 4, T3 = 6 and T4 = 2 (16 seats in total).
  */
 vi.mock("../../notifications/booking-confirmation", () => ({ notifyBookingCreated: vi.fn() }));
+vi.mock("../../notifications/initial-password", () => ({ notifyInitialPassword: vi.fn() }));
 
 const RESERVATIONS_URL = "/api/v1/reservations";
 const SLOTS_URL = "/api/v1/slots";

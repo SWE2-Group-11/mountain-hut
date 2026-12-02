@@ -21,3 +21,6 @@ Desktop.ini
 node_modules/
 /package.json
 /package-lock.json
+
+# Retrospective report (local runs)
+.venv/

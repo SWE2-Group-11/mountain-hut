@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { formatLocalDate, pickDate } from './helpers/booking-calendar';
 
 const PASSWORD = 'password';
 const MARIO = 'mario@mountainhut.test';
@@ -11,17 +12,6 @@ const login = async (page: Page, email: string) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
 };
 
-const pickTomorrow = async (page: Page) => {
-  const today = new Date();
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-  if (tomorrow.getMonth() !== today.getMonth()) {
-    await page.getByRole('button', { name: 'Next month' }).click();
-  }
-  await page
-    .getByRole('button', { name: String(tomorrow.getDate()), exact: true })
-    .click();
-};
-
 test.describe('Book a table', () => {
   test('a visitor is sent to the login page', async ({ page }) => {
     await page.goto('/');
@@ -32,7 +22,9 @@ test.describe('Book a table', () => {
   test('a hiker books a table and sees the confirmation', async ({ page }) => {
     await login(page, MARIO);
     await expect(page).toHaveURL(/\/book-table$/);
-    await pickTomorrow(page);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    await pickDate(page, formatLocalDate(tomorrow));
     await page.getByRole('button', { name: /^13:00/ }).click();
     await page.getByRole('button', { name: 'Increase party size' }).click();
     await page.getByRole('button', { name: 'Book Table' }).click();
