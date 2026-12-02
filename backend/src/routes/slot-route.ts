@@ -3,6 +3,7 @@ import {
     createSlot,
     getAvailability,
     getConfigurations,
+    getSlotOccupancy,
     getSlots
 } from "../controllers/slot-controller";
 import {
@@ -13,6 +14,7 @@ import {
     GetSlotsRequestSchema,
     SlotConfigurationDTO,
     SlotDTO,
+    SlotOccupancyDTO,
 } from "../models/dto/slot-dto";
 import { requireRole } from "../services/auth-service";
 import { validateBody, validateQuery } from "../services/middleware-service";
@@ -98,5 +100,15 @@ router.put(
 
         res.json(defineMenu(req.body));
     });
-    
+
+// Occupancy of every slot of a date (booked and remaining seats), for the staff
+router.get(
+    "/occupancy",
+    requireRole("employee", "warden"),
+    validateQuery(GetSlotsRequestSchema),
+    (req: Request, res: Response<SlotOccupancyDTO[]>) => {
+
+        res.json(getSlotOccupancy(req.parsedQuery));
+    });
+
 export default router;

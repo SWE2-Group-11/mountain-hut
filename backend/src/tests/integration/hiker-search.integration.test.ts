@@ -4,6 +4,8 @@ import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE, WARDEN } from "../helpers";
 
+vi.mock("../../notifications/initial-password", () => ({ notifyInitialPassword: vi.fn() }));
+
 /*
  * MH-07 Hiker search - integration tests.
  * Real HTTP/session middleware, query validation, controller and SQL.

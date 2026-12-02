@@ -33,6 +33,7 @@ const SLOTS_URL = "/api/v1/slots";
 
 const ANNA = "anna.first@mountainhut.test";
 const RESET_SUBJECT = "Reset your Mountain Hut password";
+const INITIAL_PASSWORD_SUBJECT = "Your Mountain Hut account";
 const NEW_PASSWORD = "my own secret 42";
 const OTHER_PASSWORD = "another secret 43";
 const MINUTE = 60 * 1000;
@@ -132,6 +133,17 @@ describe("First login after employee registration - integration", () => {
     });
 
     describe("forced change after a staff registration", () => {
+        it("a hiker created by staff receives the initial password by email", async () => {
+            const anna = await createHikerByStaff();
+
+            await vi.waitFor(() =>
+                expect(mail.inbox.filter((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)).toHaveLength(1)
+            );
+            const email = mail.inbox.find((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)!;
+            expect(email.text).toContain(anna.initialPassword);
+            expect(email.html).toContain(anna.initialPassword);
+        });
+
         it("a hiker created by staff logs in with the initial password and is told to change it", async () => {
             // PO: the password is randomly generated and must be changed at the next login
             const anna = await createHikerByStaff();

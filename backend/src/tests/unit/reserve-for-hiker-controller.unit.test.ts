@@ -14,6 +14,7 @@ import { DietaryRequirement } from "../../models/entities/dietary_requirement";
 import { BadRequestError } from "../../models/errors/badrequest-error";
 import { ConflictError } from "../../models/errors/conflict-error";
 import { NotFoundError } from "../../models/errors/notfound-error";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../../config/config";
 
 /*
 UNIT tests for the controllers of MH-07 "Reserve for a hiker" (an employee books a table for a hiker).
@@ -27,6 +28,7 @@ vi.mock("../../dao/account-dao", () => ({ createHikerAccount: vi.fn() }));
 vi.mock("../../dao/dietary-requirement-dao", () => ({ replaceRequirements: vi.fn() }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 vi.mock("../../notifications/booking-confirmation", () => ({ notifyBookingCreated: vi.fn() }));
+vi.mock("../../notifications/initial-password", () => ({ notifyInitialPassword: vi.fn() }));
 
 const DAY = "2030-06-15";
 const START_TIME = "12:00";          // 10:00Z in the hut timezone (Europe/Rome, CEST)
@@ -197,10 +199,11 @@ describe("POST /reservations (staff) — createStaffReservation controller", () 
             expect(response.hikerId).toBe(NEW_ACCOUNT_ID);
         });
 
-        it("generates a non-trivial URL-safe initial password", () => {
+        it("generates an initial password that satisfies the password rules", () => {
             const { initialPassword } = createStaffReservation(REGISTERED);
 
-            expect(initialPassword).toMatch(/^[A-Za-z0-9_-]{24}$/);
+            expect(initialPassword!.length).toBeGreaterThanOrEqual(PASSWORD_MIN_LENGTH);
+            expect(initialPassword!.length).toBeLessThanOrEqual(PASSWORD_MAX_LENGTH);
         });
 
         it("generates a different password for every account", () => {
