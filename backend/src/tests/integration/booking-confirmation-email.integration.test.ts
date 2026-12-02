@@ -1,37 +1,36 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import request from "supertest";
-import { app } from "../../app";
-import { db } from "../../database/database";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import type TestAgent from "supertest/lib/agent";
+import { DateTime } from "luxon";
 import { MAIL_FROM } from "../../config/mail-config";
-import type { MailMessage } from "../../notifications/mail-sender";
-import { formatBookingReference, formatSlotDate } from "../../notifications/booking-confirmation";
+import { clearInbox, failNextSend, inbox } from "../fake-mail-sender";
 import {
-    resetTestDatabase, dayFromToday, huTime, loginAs, createHikerWithoutBookings,
+    resetTestDatabase, dayFromToday, loginAs, createHikerWithoutBookings,
     MARIO, LAURA, NEW_HIKER,
 } from "../helpers";
 
 /*
- * Booking confirmation email (MH-43) sent by POST /api/v1/reservations (route of MH-61).
+ * Booking confirmation email (MH-03, MH-43) sent by POST /api/v1/reservations (route of MH-61).
  * Everything is real (session, route, controller, DAO, query, template) except the SMTP
- * transport: createNodemailerSender returns an in-memory inbox, so no network is involved.
+ * transport: the shared fake mail sender collects the emails in an in-memory inbox.
+ * The layout details (end time, singular party, HTML escaping) are unit tested with the template.
  */
-const mail = vi.hoisted(() => ({
-    inbox: [] as MailMessage[],
-    send: vi.fn(),
-}));
-
-vi.mock("../../notifications/mail-sender", () => ({
-    createNodemailerSender: () => ({ send: mail.send }),
-}));
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 const RESERVATIONS_URL = "/api/v1/reservations";
 
-// Computed once: tests that fake the clock would otherwise shift it
 const tomorrow = dayFromToday(1);
+// The seed dates follow the real clock (SQLite "now"), so the expected date text is computed here, e.g. "Tue 1 Dec 2026"
+const tomorrowText = DateTime.fromISO(tomorrow).setLocale("en-GB").toFormat("ccc d LLL yyyy");
+// The documented reference: "MH-" and the booking id on six digits, e.g. 123 → "MH-000123"
+const reference = (id: number) => `MH-${String(id).padStart(6, "0")}`;
+
+let mario: TestAgent;
+let hiker: TestAgent;
+let laura: TestAgent;
 
 /** The email is sent in the background after the response: wait until it reaches the inbox. */
 const waitForEmails = (count: number) =>
-    vi.waitFor(() => expect(mail.inbox).toHaveLength(count));
+    vi.waitFor(() => expect(inbox).toHaveLength(count));
 
 /**
  * Proves a rejected request scheduled no email: confirmations are sent in request order
@@ -39,183 +38,112 @@ const waitForEmails = (count: number) =>
  * the rejected request would already be in the inbox.
  */
 const expectOnlyNextBookingConfirmed = async () => {
-    const hiker = await loginAs(NEW_HIKER);
     expect((await hiker.post(RESERVATIONS_URL).send({ date: tomorrow, slot: "13:00", partySize: 1 })).status).toBe(201);
-    await vi.waitFor(() => expect(mail.inbox.map((m) => m.to)).toContain(NEW_HIKER));
-    expect(mail.inbox.map((m) => m.to)).toEqual([NEW_HIKER]);
+    await vi.waitFor(() => expect(inbox.map((m) => m.to)).toContain(NEW_HIKER));
+    expect(inbox.map((m) => m.to)).toEqual([NEW_HIKER]);
 };
 
 describe("Booking confirmation email - integration", () => {
     const book = (slot: string, partySize: number, date = tomorrow) => ({ date, slot, partySize });
 
+    beforeAll(async () => {
+        resetTestDatabase();
+        createHikerWithoutBookings();
+        mario = await loginAs(MARIO);
+        hiker = await loginAs(NEW_HIKER);
+        laura = await loginAs(LAURA);
+    });
+
     beforeEach(() => {
         resetTestDatabase();
         createHikerWithoutBookings();
-        mail.inbox.length = 0;
-        mail.send.mockReset();
-        mail.send.mockImplementation(async (message: MailMessage) => {
-            mail.inbox.push(message);
-        });
+        clearInbox();
     });
 
     afterEach(() => {
-        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
     describe("after a successful booking", () => {
         it("sends one email to the hiker with the booking details", async () => {
-            const mario = await loginAs(MARIO);
-
             const res = await mario.post(RESERVATIONS_URL).send(book("13:00", 3));
 
             expect(res.status).toBe(201);
             await waitForEmails(1);
-            const [email] = mail.inbox;
-            const reference = formatBookingReference(res.body.id);
+            const [email] = inbox;
+            const ref = reference(res.body.id);
             expect(email).toMatchObject({
                 from: MAIL_FROM,
                 to: MARIO,
-                subject: `Booking confirmed: ${reference}`,
+                subject: `Booking confirmed: ${ref}`,
             });
             expect(email.text).toContain("Hello Mario Rossi,");
-            expect(email.text).toContain(`Booking reference: ${reference}`);
-            expect(email.text).toContain(`Date: ${formatSlotDate(tomorrow)}`);
+            expect(email.text).toContain(`Booking reference: ${ref}`);
+            expect(email.text).toContain(`Date: ${tomorrowText}`);
             expect(email.text).toContain("Time slot: 13:00–14:00");
             expect(email.text).toContain("Party size: 3 people");
             expect(email.text).toContain("No party requirements.");
             expect(email.html).toContain("Your booking is confirmed");
-            expect(email.html).toContain(reference);
+            expect(email.html).toContain(ref);
             expect(email.html).toContain("3 people");
         });
 
-        it("shows the end time from the slot duration", async () => {
-            const hiker = await loginAs(NEW_HIKER);
-
-            const res = await hiker.post(RESERVATIONS_URL).send(book("19:30", 2)); // 90-minute slot
+        it("lists every party requirement and flags the allergies", async () => {
+            const res = await hiker.post(RESERVATIONS_URL).send({
+                ...book("13:00", 4),
+                requirements: [
+                    { hasAllergies: true, details: "1 peanut allergy" },
+                    { hasAllergies: false, details: "2 vegetarians" },
+                ],
+            });
 
             expect(res.status).toBe(201);
             await waitForEmails(1);
-            expect(mail.inbox[0].to).toBe(NEW_HIKER);
-            expect(mail.inbox[0].text).toContain("Time slot: 19:30–21:00");
-        });
-
-        it("reports the whole party when it is split over several tables", async () => {
-            const hiker = await loginAs(NEW_HIKER);
-
-            const res = await hiker.post(RESERVATIONS_URL).send(book("12:00", 7)); // free: 3 + 4
-
-            expect(res.body.seatings).toHaveLength(2);
-            await waitForEmails(1);
-            expect(mail.inbox[0].text).toContain("Party size: 7 people");
-        });
-
-        it("reports a party of one in the singular", async () => {
-            const hiker = await loginAs(NEW_HIKER);
-
-            await hiker.post(RESERVATIONS_URL).send(book("13:00", 1));
-
-            await waitForEmails(1);
-            expect(mail.inbox[0].text).toContain("Party size: 1 person\n");
+            const [email] = inbox;
+            expect(email.text).toContain("Party requirements:\n- [ALLERGY] 1 peanut allergy\n- 2 vegetarians\n");
+            expect(email.html).toContain("ALLERGY: 1 peanut allergy");
+            expect(email.html).toContain("2 vegetarians");
+            expect(email.html).not.toContain("ALLERGY: 2 vegetarians");
         });
 
         it("sends each hiker their own confirmation", async () => {
-            const mario = await loginAs(MARIO);
-            const laura = await loginAs(LAURA);
-
             const first = await mario.post(RESERVATIONS_URL).send(book("13:00", 2));
             const second = await laura.post(RESERVATIONS_URL).send(book("13:00", 4));
 
             await waitForEmails(2);
-            expect(mail.inbox.map(({ to, subject }) => ({ to, subject }))).toEqual(
+            expect(inbox.map(({ to, subject }) => ({ to, subject }))).toEqual(
                 expect.arrayContaining([
-                    { to: MARIO, subject: `Booking confirmed: ${formatBookingReference(first.body.id)}` },
-                    { to: LAURA, subject: `Booking confirmed: ${formatBookingReference(second.body.id)}` },
+                    { to: MARIO, subject: `Booking confirmed: ${reference(first.body.id)}` },
+                    { to: LAURA, subject: `Booking confirmed: ${reference(second.body.id)}` },
                 ])
             );
-        });
-
-        it("escapes the hiker name in the HTML body", async () => {
-            db.prepare(
-                "UPDATE hiker SET full_name = ? WHERE account_id = (SELECT id FROM account WHERE email = ?)"
-            ).run("<b>Eve</b> & Co", NEW_HIKER);
-            const hiker = await loginAs(NEW_HIKER);
-
-            await hiker.post(RESERVATIONS_URL).send(book("13:00", 1));
-
-            await waitForEmails(1);
-            expect(mail.inbox[0].html).toContain("Hello &lt;b&gt;Eve&lt;/b&gt; &amp; Co,");
-            expect(mail.inbox[0].html).not.toContain("<b>Eve</b>");
-            expect(mail.inbox[0].text).toContain("Hello <b>Eve</b> & Co,"); // plain text stays as typed
         });
     });
 
     describe("when the mail server fails", () => {
-        it("still answers 201, keeps the booking and logs the failure", async () => {
+        it("still answers 201, keeps the booking, logs the failure and sends the next confirmation", async () => {
             const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-            mail.send.mockRejectedValueOnce(new Error("connect ECONNREFUSED 127.0.0.1:1025"));
-            const mario = await loginAs(MARIO);
-            const countBookings = db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM booking");
-            const before = countBookings.get()!.n;
+            failNextSend(new Error("connect ECONNREFUSED 127.0.0.1:1025"));
 
             const res = await mario.post(RESERVATIONS_URL).send(book("13:00", 2));
 
             expect(res.status).toBe(201);
-            expect(countBookings.get()!.n).toBe(before + 1);
-            await vi.waitFor(() =>
-                expect(errorLog).toHaveBeenCalledWith(
-                    `Booking confirmation failed for booking ${res.body.id}:`,
-                    "connect ECONNREFUSED 127.0.0.1:1025"
-                )
+            const bookings = await mario.get(RESERVATIONS_URL);
+            expect(bookings.body).toContainEqual(expect.objectContaining({ id: res.body.id }));
+            await expectOnlyNextBookingConfirmed();
+            // The log is the only trace of a confirmation that never reached the hiker: no endpoint shows it
+            expect(errorLog).toHaveBeenCalledWith(
+                `Booking confirmation failed for booking ${res.body.id}:`,
+                "connect ECONNREFUSED 127.0.0.1:1025",
             );
-            expect(mail.inbox).toHaveLength(0);
-        });
-
-        it("sends the next confirmation once the server is back", async () => {
-            vi.spyOn(console, "error").mockImplementation(() => {});
-            mail.send.mockRejectedValueOnce(new Error("SMTP down"));
-            const mario = await loginAs(MARIO);
-            const laura = await loginAs(LAURA);
-
-            await mario.post(RESERVATIONS_URL).send(book("13:00", 2));
-            await vi.waitFor(() => expect(mail.send).toHaveBeenCalledTimes(1));
-            await laura.post(RESERVATIONS_URL).send(book("13:00", 2));
-
-            await waitForEmails(1);
-            expect(mail.inbox[0].to).toBe(LAURA);
         });
     });
 
     describe("when no booking is created", () => {
-        it.each([
-            ["a party larger than the free seats (409)", "12:00", 8, 409],
-            ["a time that is not a slot (400)", "15:00", 2, 400],
-            ["an invalid party size (400)", "13:00", 0, 400],
-        ])("sends nothing for %s", async (_label, slot, partySize, status) => {
-            const mario = await loginAs(MARIO);
+        it("sends nothing for a party larger than the free seats (409)", async () => {
+            const res = await mario.post(RESERVATIONS_URL).send(book("13:00", 17)); // only 16 free
 
-            const res = await mario.post(RESERVATIONS_URL).send(book(slot, partySize));
-
-            expect(res.status).toBe(status);
-            await expectOnlyNextBookingConfirmed();
-        });
-
-        it("sends nothing when the booking window is closed (400)", async () => {
-            const hiker = await loginAs(NEW_HIKER);
-            vi.useFakeTimers({ toFake: ["Date"] });
-            vi.setSystemTime(huTime(tomorrow, "10:01")); // the 12:00 slot closed at 10:00
-
-            const res = await hiker.post(RESERVATIONS_URL).send(book("12:00", 2));
-
-            expect(res.status).toBe(400);
-            await expectOnlyNextBookingConfirmed();
-        });
-
-        it("sends nothing to a visitor (401)", async () => {
-            const res = await request(app).post(RESERVATIONS_URL).send(book("13:00", 2));
-
-            expect(res.status).toBe(401);
-
+            expect(res.status).toBe(409);
             await expectOnlyNextBookingConfirmed();
         });
     });

@@ -1,0 +1,235 @@
+import { randomUUID } from 'node:crypto';
+import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+
+// Shared by every spec. The backend runs on one in-memory database for the whole run (see
+// playwright.config.ts), so the specs share it and may run at the same time. To stay independent,
+// every spec works on its own days (today + an offset that no other spec uses, listed below), creates
+// its data through the API and books with hikers registered just for the test, so their bookings
+// and emails are their own.
+//
+//   +5 book-table          +10..+19 define-slot-capacity     +30, +31 check-availability
+//   +40 party-requirements  +50 booking-confirmation-email   +60 reserve-for-hiker
+//   +80 auto-booking-after-login   +100 first-login   +120 cancel-booking   +140, +141 change-booking
+//   weeks +21..+35 repeat-weekly-schedule (days ~+147..+251)
+//   +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
+//
+// Tomorrow and the day after hold the seeded slots (backend/src/tests/fixtures/seed.sql): read them,
+// never book them or add slots to them.
+
+export { expect };
+
+export const API = 'http://localhost:3000/api/v1';
+const MAILPIT_API = 'http://localhost:8025/api/v1';
+export const PASSWORD = 'password';
+export const EMPLOYEE = 'employee@mountainhut.test';
+export const WARDEN = 'warden@mountainhut.test';
+
+/** The tables of the seeded slots: 16 seats. */
+export const SEEDED_TABLES = [
+  { tableNumber: 1, seats: 4 },
+  { tableNumber: 2, seats: 4 },
+  { tableNumber: 3, seats: 6 },
+  { tableNumber: 4, seats: 2 },
+];
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+export type Table = { tableNumber: number; seats: number };
+export type Requirement = { hasAllergies: boolean; details: string };
+export type Seating = { table_number: number; assigned_seats: number };
+export type Booking = {
+  id: number;
+  date: string;
+  slot: string;
+  partySize: number;
+  seatings: Seating[];
+  requirements: Requirement[];
+};
+export type Hiker = { email: string; fullname: string; password: string; api: APIRequestContext };
+export type Email = { Subject: string; From: { Address: string }; Text: string; HTML: string };
+
+type Fixtures = {
+  /** Opens an API session of its own (no browser), logged in as `email` when given; closed after the test. */
+  newApi: (email?: string, password?: string) => Promise<APIRequestContext>;
+  /** An API session of the warden, to prepare slots. */
+  warden: APIRequestContext;
+  /** Registers a hiker with a unique email and returns them with their logged-in API session. */
+  newHiker: (fullname?: string) => Promise<Hiker>;
+};
+
+export const test = base.extend<Fixtures>({
+  newApi: async ({ playwright }, use) => {
+    const opened: APIRequestContext[] = [];
+    await use(async (email, password = PASSWORD) => {
+      const api = await playwright.request.newContext();
+      opened.push(api);
+      if (email) await apiLogin(api, email, password);
+      return api;
+    });
+    await Promise.all(opened.map((api) => api.dispose()));
+  },
+  warden: async ({ newApi }, use) => {
+    await use(await newApi(WARDEN));
+  },
+  newHiker: async ({ newApi }, use) => {
+    await use(async (fullname = 'Test Hiker') => {
+      const email = uniqueEmail();
+      const api = await newApi();
+      const created = await api.post(`${API}/accounts`, {
+        data: { fullname, mobile_number: '+39 333 000 0000', email, password: PASSWORD },
+      });
+      expect(created.status(), `register ${email}`).toBe(201);
+      await apiLogin(api, email);
+      return { email, fullname, password: PASSWORD, api };
+    });
+  },
+});
+
+/** An email address no other test uses. */
+export const uniqueEmail = (label = 'hiker') => `${label}-${randomUUID()}@mountainhut.test`;
+
+/** Logs an API session in; returns the session (email, role, must_change_password). */
+export const apiLogin = async (api: APIRequestContext, email: string, password = PASSWORD) => {
+  const response = await api.post(`${API}/session`, { data: { email, password } });
+  expect(response.ok(), `login as ${email}`).toBeTruthy();
+  return response.json();
+};
+
+/**
+ * Logs the browser in through the API: the session cookie lands in the page's context. For the
+ * tests where login is not what is tested; open a page afterwards.
+ */
+export const loginAs = async (page: Page, email: string, password = PASSWORD) => {
+  await apiLogin(page.context().request, email, password);
+};
+
+/** Fills and sends the login form already on the page, like a user. */
+export const submitLoginForm = async (page: Page, email: string, password = PASSWORD) => {
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+};
+
+/** YYYY-MM-DD of today + n days, in the local time zone (as the pages use it). */
+export const dayFromToday = (n: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+};
+
+/** "MH-000042" from the booking id, as the pages and the emails show it. */
+export const referenceOf = (id: number) => `MH-${String(id).padStart(6, '0')}`;
+
+/** The booking id in a "Booking #42 confirmed" receipt. */
+export const bookingIdOf = async (receipt: Locator) => Number((await receipt.textContent())!.match(/#(\d+)/)![1]);
+
+/** The date as the emails write it: "Sun 7 Feb 2027". */
+export const emailDate = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  }).formatToParts(new Date(Date.UTC(year, month - 1, day)));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+  return `${part('weekday')} ${part('day')} ${part('month')} ${part('year')}`;
+};
+
+/** Creates a slot through the API (the session must be staff); one hour long unless `end` is given. */
+export const createSlot = async (
+  api: APIRequestContext,
+  date: string,
+  start: string,
+  { end, tables = SEEDED_TABLES }: { end?: string; tables?: Table[] } = {},
+) => {
+  const [hours, minutes] = start.split(':');
+  const endTime = end ?? `${String(Number(hours) + 1).padStart(2, '0')}:${minutes}`;
+  const response = await api.post(`${API}/slots`, { data: { date, startTime: start, endTime, tables } });
+  expect(response.status(), `slot ${date} ${start}`).toBe(201);
+};
+
+/** Books a slot through the API for the logged-in hiker. */
+export const book = async (
+  api: APIRequestContext,
+  date: string,
+  slot: string,
+  partySize: number,
+  requirements?: Requirement[],
+): Promise<Booking> => {
+  const response = await api.post(`${API}/reservations`, { data: { date, slot, partySize, requirements } });
+  expect(response.status(), `book ${date} ${slot} for ${partySize}`).toBe(201);
+  return response.json();
+};
+
+/** The bookings of the logged-in hiker, as the server has them now. */
+export const bookingsOf = async (api: APIRequestContext): Promise<Booking[]> => {
+  const response = await api.get(`${API}/reservations`);
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+};
+
+/** Free seats of a slot as everyone sees them; 0 when the public list hides it (full). */
+export const freeSeats = async (api: APIRequestContext, date: string, start: string): Promise<number> => {
+  const response = await api.get(`${API}/slots`, { params: { date } });
+  expect(response.ok()).toBeTruthy();
+  const slots = (await response.json()) as { start_time: string; available_seats: number }[];
+  return slots.find((s) => s.start_time === start)?.available_seats ?? 0;
+};
+
+/**
+ * Waits for the email with this subject sent to `to`, and returns it (text body with LF line
+ * endings). Every test sends to addresses of its own, so the address finds its emails.
+ */
+export const waitForEmail = async (api: APIRequestContext, to: string, subject: string): Promise<Email> => {
+  let id: string | undefined;
+  await expect
+    .poll(async () => {
+      const response = await api.get(`${MAILPIT_API}/search`, { params: { query: `to:"${to}"`, limit: 50 } });
+      const { messages } = (await response.json()) as { messages: { ID: string; Subject: string }[] };
+      id = messages.find((m) => m.Subject === subject)?.ID;
+      return id;
+    }, { message: `email "${subject}" to ${to}`, timeout: 10_000 })
+    .toBeDefined();
+  const email = (await (await api.get(`${MAILPIT_API}/message/${id}`)).json()) as Email;
+  // SMTP delivers the text body with CRLF line endings
+  return { ...email, Text: email.Text.replace(/\r\n/g, '\n') };
+};
+
+/** Picks a day in a calendar (booking form or change form), moving month by month from the one shown. */
+export const pickDate = async (scope: Page | Locator, date: string) => {
+  const [year, month, day] = date.split('-').map(Number);
+  const target = year * 12 + month - 1;
+  const shownMonth = scope.getByText(new RegExp(`^(${MONTHS.join('|')}) \\d{4}$`));
+  for (let i = 0; i < 24; i++) {
+    const text = (await shownMonth.textContent()) ?? '';
+    const [name, shownYear] = text.split(' ');
+    const shown = Number(shownYear) * 12 + MONTHS.indexOf(name);
+    if (shown === target) break;
+    await scope.getByRole('button', { name: shown < target ? 'Next month' : 'Previous month' }).click();
+    await expect(shownMonth).not.toHaveText(text);
+  }
+  await scope.getByRole('button', { name: String(day), exact: true }).click();
+};
+
+/** The button of a start time in the booking or change form. */
+export const timeButton = (scope: Page | Locator, start: string) =>
+  scope.getByRole('button', { name: new RegExp(`^${start}`) });
+
+/**
+ * Presses - or + until the party counter shows n. The booking and change forms write "3 People"
+ * (their summary also says "3 people"), the availability check writes "3 people".
+ */
+export const setPartySize = async (scope: Page | Locator, n: number, { lowercase = false } = {}) => {
+  const [one, many] = lowercase ? ['person', 'people'] : ['Person', 'People'];
+  const counter = scope.getByText(new RegExp(`^\\d+ (${one}|${many})$`));
+  let current = Number.parseInt((await counter.textContent()) ?? '', 10);
+  while (current !== n) {
+    const step = current < n ? 1 : -1;
+    await scope.getByRole('button', { name: step > 0 ? 'Increase party size' : 'Decrease party size' }).click();
+    current += step;
+    await expect(counter).toHaveText(`${current} ${current === 1 ? one : many}`);
+  }
+};

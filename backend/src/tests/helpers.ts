@@ -8,6 +8,7 @@ export const PASSWORD = "password";
 export const MARIO = "mario@mountainhut.test";
 export const LAURA = "laura@mountainhut.test";
 export const EMPLOYEE = "employee@mountainhut.test";
+export const WARDEN = "warden@mountainhut.test";
 export const NEW_HIKER = "new.hiker@mountainhut.test";
 
 // Expected Markdown from the slot rows in fixtures/seed.sql.
