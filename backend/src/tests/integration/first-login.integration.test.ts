@@ -137,9 +137,9 @@ describe("First login after employee registration - integration", () => {
             const anna = await createHikerByStaff();
 
             await vi.waitFor(() =>
-                expect(mail.inbox.filter((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)).toHaveLength(1)
+                expect(inbox.filter((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)).toHaveLength(1)
             );
-            const email = mail.inbox.find((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)!;
+            const email = inbox.find((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)!;
             expect(email.text).toContain(anna.initialPassword);
             expect(email.html).toContain(anna.initialPassword);
         });
