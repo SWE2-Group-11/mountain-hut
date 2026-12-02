@@ -261,6 +261,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `400 Bad Request`: malformed JSON, missing or invalid fields, or the planned departure time has already been reached
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required role or must change their password
+  - `409 Conflict`: the hike overlaps another hike of the hiker (from its departure to its completion, or to its expected return if still open; cancelled hikes are ignored)
   - `500 Internal Server Error`: unexpected server error
 
 ### GET /hikes/popular - Get predefined hikes
