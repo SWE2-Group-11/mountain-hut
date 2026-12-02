@@ -47,7 +47,7 @@ One (or more, if needed) spec per story, kept small:
 - UI behaviour that no other test can cover, only when it is part of the story (for example a role that must not see a page).
 
 Not in E2E:
-- validation messages already covered by integration tests;
+- validation done by the server, already covered by integration tests (validation done by the page before sending is covered only by E2E tests, so it is allowed);
 - API-only requests with no browser step;
 - one test per role when the UI does not differ between roles;
 - proving that "nothing happened" by waiting: integration tests check it.
@@ -70,7 +70,7 @@ As a result, functions of the family `.toHaveBeenCalled*()` are heavily discoura
 |---|---|
 | Unit | No database. Build the input in the test. |
 | Integration | `resetTestDatabase()` before each test; the fixed seed is in `backend/src/tests/fixtures/seed.sql`. Log each role in once per file (`beforeAll`): sessions live in memory and survive the reset. Tests that log out or change a password log in on their own. Fake the clock with `vi.setSystemTime` when a rule depends on the time. |
-| E2E | Each spec works on its own day (today + an offset that no other spec uses). Create data through the API, not the UI. Log in through the API unless login is what the test is about. |
+| E2E | Each spec works on its own days (today + an offset that no other spec uses, listed in `e2e/tests/helpers.ts`). Tests run in parallel also inside a spec, so tests of the same spec use different days or non-overlapping slots. Create data through the API, not the UI. Log in through the API unless login is what the test is about. |
 
 ### Time
 
