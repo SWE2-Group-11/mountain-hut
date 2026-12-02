@@ -1,11 +1,10 @@
 import { ErrorDTO } from '../models/dto/error-dto';
 import { AccountResponseDTO } from '../models/dto/account-dto';
-import { AvailableTableDTO, GetAvailabilityResponseDTO, SlotConfigurationDTO, SlotDTO, SlotTableDTO } from '../models/dto/slot-dto';
+import { AvailableTableDTO, GetAvailabilityResponseDTO, SlotConfigurationDTO, SlotDTO, SlotTableDTO, SlotOccupancyDTO } from '../models/dto/slot-dto';
 import { CreateReservationResponseDTO, RequirementDTO, SeatingDTO } from '../models/dto/reservation-dto';
-import type { PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
 import type { Hike } from '../models/entities/hike';
 import type { PopularHike } from '../models/entities/popular_hike';
-import { SlotAvailability, SlotConfiguration } from '../dao/slot-dao';
+import { SlotAvailability, SlotConfiguration, SlotOccupancy } from '../dao/slot-dao';
 import { Account } from '../models/entities/account';
 import { Booking } from '../models/entities/booking';
 import { DietaryRequirement } from '../models/entities/dietary_requirement';
@@ -15,6 +14,8 @@ import type { Assignment } from '../domain/booking-rules';
 import type { Reservation } from '../dao/booking-dao';
 import { minutesToTime, timeToMinutes } from './date-service';
 import type { RequirementInput } from '../dao/dietary-requirement-dao';
+import type { ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
+import type { ActiveHike } from '../models/entities/active_hike';
 
 /**
  * Maps an operational AppError or a generic internal error into an ErrorDTO instance.
@@ -144,4 +145,34 @@ export const popularHikeToResponseDTO = (hike: PopularHike): PopularHikeResponse
     destination: hike.destination,
     route: hike.route,
     passagePoints: hike.passage_points,
+});
+/**
+ * Maps a slot's occupancy data to a client-ready SlotOccupancyDTO instance.
+ * @param occupancy The occupancy of a slot with its total, available and booked seats.
+ * @returns The mapped SlotOccupancyDTO instance.
+ */
+export const slotOccupancyToDTO = (occupancy: SlotOccupancy): SlotOccupancyDTO => ({
+    ...slotAvailabilityToSlotDTO(occupancy),
+    bookedSeats: occupancy.booked_seats
+});
+
+/**
+ * Maps an ActiveHike entity to an ActiveHikeResponseDTO.
+ * @param hike The ActiveHike entity to map.
+ * @returns The corresponding ActiveHikeResponseDTO, with the hiker's contacts grouped in `hiker`.
+ */
+export const activeHikeToResponseDTO = (hike: ActiveHike): ActiveHikeResponseDTO => ({
+    id: hike.id,
+    hiker: {
+        id: hike.hiker_id,
+        fullname: hike.hiker_name,
+        mobileNumber: hike.hiker_mobile_number,
+        emergencyContact: hike.hiker_emergency_contact,
+    },
+    destination: hike.destination,
+    route: hike.route,
+    passagePoints: hike.passage_points,
+    plannedDepartureAt: hike.planned_departure_at,
+    expectedReturnAt: hike.expected_return_at,
+    overdue: hike.overdue,
 });

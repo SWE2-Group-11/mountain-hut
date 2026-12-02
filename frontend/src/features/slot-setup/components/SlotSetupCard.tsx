@@ -57,7 +57,7 @@ export const SlotSetupCard: React.FC = () => {
       onSubmit={handleSubmit}
       onKeyDown={handleKeyDown}
       noValidate
-      className="w-full max-w-3xl mx-auto bg-white rounded-[32px] p-8 md:p-10 shadow-xl border border-[#EFEADF] relative -mt-20 space-y-8"
+    className="w-full bg-white rounded-[32px] p-8 md:p-10 shadow-xl border border-[#EFEADF] relative -mt-20 space-y-8"
     >
       {/* CONFIRMATION: visible without scrolling, closes by itself after a few seconds */}
       {showConfirmation && (
