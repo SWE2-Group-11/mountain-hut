@@ -3,6 +3,8 @@ import { PASSWORD_KEY_LENGTH } from "../config/config";
 
 const SALT_LENGTH = 8; // bytes -> 16 hex characters
 const RESET_TOKEN_LENGTH = 32; // bytes -> 43 base64url characters
+const INITIAL_PASSWORD_PREFIX = "MH-";
+const INITIAL_PASSWORD_DIGITS = 8;
 
 /**
  * Hashes a password with scrypt and the given salt.
@@ -45,3 +47,14 @@ export const generateResetToken = (): string =>
  */
 export const hashResetToken = (token: string): string =>
     crypto.createHash("sha256").update(token).digest("hex");
+
+/**
+ * Generates the initial password of an account created by staff, e.g. "MH-04821465".
+ * It is short so it can be read out to the hiker; the hiker must change it at first login.
+ * @returns The prefix followed by a random, zero-padded number.
+ */
+export const generateInitialPassword = (): string => {
+    const max = 10 ** INITIAL_PASSWORD_DIGITS;
+    const code = crypto.randomInt(0, max).toString().padStart(INITIAL_PASSWORD_DIGITS, "0");
+    return `${INITIAL_PASSWORD_PREFIX}${code}`;
+};
