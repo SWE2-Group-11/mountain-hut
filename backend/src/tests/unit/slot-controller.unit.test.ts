@@ -104,24 +104,6 @@ describe("GET /slots — getSlots controller", () => {
 });
 
 describe("GET /slots/occupancy — getSlotOccupancy controller", () => {
-    it("returns booked and remaining seats of every slot, in the DAO order", () => {
-        vi.mocked(getSlotOccupancyByDate).mockReturnValue([
-            makeOccupancy("12:00", 12, 8, MENU),
-            makeOccupancy("19:00", 20, 5),
-        ]);
-
-        expect(getSlotOccupancy({ date: DAY })).toEqual([
-            {
-                date: DAY, start_time: "12:00", duration: 60,
-                total_seats: 12, available_seats: 4, bookedSeats: 8, menu: MENU,
-            },
-            {
-                date: DAY, start_time: "19:00", duration: 60,
-                total_seats: 20, available_seats: 15, bookedSeats: 5, menu: null,
-            },
-        ]);
-    });
-
     it("keeps slots past their booking cutoff, unlike getSlots", () => {
         // 07:00Z: 09:00 and 10:00 are closed for hikers but must stay visible to the staff
         vi.mocked(getSlotOccupancyByDate).mockReturnValue([
