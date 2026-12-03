@@ -2,16 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // Shared by every spec. The backend runs on one in-memory database for the whole run (see
-// playwright.config.ts), so the specs share it and may run at the same time. To stay independent,
-// every spec works on its own days (today + an offset that no other spec uses, listed below), creates
-// its data through the API and books with hikers registered just for the test, so their bookings
-// and emails are their own.
+// playwright.config.ts), and with fullyParallel every test may run at the same time as any other,
+// also those of its own spec. To stay independent:
+// - every spec works on its own days (today + an offset that no other spec uses, listed below);
+// - inside them, every test creates its own slots, on a day or at start times no other test of the
+//   spec uses, and reads or checks only those;
+// - bookings and emails belong to hikers registered just for the test.
 //
-//   +5 book-table          +10..+19 define-slot-capacity     +30, +31 check-availability
-//   +40 party-requirements  +50 booking-confirmation-email   +60 reserve-for-hiker
-//   +80 auto-booking-after-login   +100 first-login   +120 cancel-booking   +140, +141 change-booking
-//   weeks +21..+35 repeat-weekly-schedule (days ~+147..+251)
-//   +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
+//  +5 book-table
+//  +10..+19 define-slot-capacity
+//  +30, +31 check-availability
+//  +40 party-requirements
+//  +50 booking-confirmation-email
+//  +60 reserve-for-hiker
+//  +80 auto-booking-after-login
+//  +100 first-login
+//  +120 cancel-booking
+//  +140, +141 change-booking
+//  +148..+328 (weeks +22..+46, Monday to Sunday) repeat-weekly-schedule
+//  +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
 //
 // Tomorrow and the day after hold the seeded slots (backend/src/tests/fixtures/seed.sql): read them,
 // never book them or add slots to them.
