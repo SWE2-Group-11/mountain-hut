@@ -14,6 +14,7 @@ import ForgotPasswordPage from './app/forgot-password/page';
 import ResetPasswordPage from './app/reset-password/page';
 import RepeatWeekPage from './app/staff/slots/repeat/page';
 import MenusPage from './app/staff/menus/page';
+import OccupancyPage from './app/staff/occupancy/page';
 import RegisterHikePage from './app/register-hike/page';
 import ActiveHikesPage from './app/staff/hikes/page';
 
@@ -42,8 +43,9 @@ export default function App() {
         <Route path="/staff/slots" element={<SlotSetupPage />} />
         <Route path="/staff/reserve" element={<StaffReservePage />} />
         <Route path="/staff/slots/repeat" element={<RepeatWeekPage />} />
-                <Route path="/staff/menus" element={<MenusPage />} />
-                  <Route path="/staff/hikes" element={<ActiveHikesPage />} />
+        <Route path="/staff/menus" element={<MenusPage />} />
+        <Route path="/staff/occupancy" element={<OccupancyPage />} />
+        <Route path="/staff/hikes" element={<ActiveHikesPage />} />
       </Route>
     </Routes>
   );

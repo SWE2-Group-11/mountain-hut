@@ -3,7 +3,18 @@ import { Link, matchPath, NavLink, useLocation, useNavigate } from 'react-router
 import logoImage from '../../assets/logo.jpeg';
 import { useAuth } from '../../features/auth/useAuth';
 import { UserMenu } from './UserMenu';
-import { CalendarClock, CalendarPlus, CalendarRange, ChevronDown, ExternalLink, Mountain, Search, UtensilsCrossed } from 'lucide-react';
+import {
+  CalendarClock,
+  CalendarPlus,
+  CalendarRange,
+  ChartNoAxesColumn,
+  ChevronDown,
+  ExternalLink,
+  Mountain,
+  Search,
+  UtensilsCrossed,
+} from 'lucide-react';
+
 interface StaffLayoutProps {
   title: string;
   subtitle?: string;
@@ -16,7 +27,8 @@ const STAFF_PAGES = [
   { to: '/staff/slots/repeat', label: 'Copy a week', icon: CalendarRange, end: true },
   { to: '/availability', label: 'Check availability', icon: Search },
   { to: '/staff/menus', label: 'Menus', icon: UtensilsCrossed },
-    { to: '/staff/hikes', label: 'Active hikes', icon: Mountain },
+  { to: '/staff/occupancy', label: 'Occupancy', icon: ChartNoAxesColumn },
+  { to: '/staff/hikes', label: 'Active hikes', icon: Mountain },
 ];
 
 const itemClass = (isActive: boolean) =>
@@ -98,7 +110,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({ title, subtitle, child
           </div>
         </nav>
 
-             <main className="flex-1 min-w-0 px-4 md:px-8 py-8">
+        <main className="flex-1 min-w-0 px-4 md:px-8 py-8">
           {/* One centered column for the title and the page: every staff page lines up the same way */}
           <div className="mx-auto w-full max-w-5xl space-y-6">
             <div>
