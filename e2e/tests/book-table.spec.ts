@@ -1,26 +1,11 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, loginAs, createSlot, bookingsOf, dayFromToday, pickDate, timeButton, setPartySize, EMPLOYEE } from './helpers';
 
-const PASSWORD = 'password';
-const MARIO = 'mario@mountainhut.test';
-const EMPLOYEE = 'employee@mountainhut.test';
+// User story MH-01 - Book a table.
+// A hiker picks a day, a time and the party size and books a table; visitors are sent to the
+// login page and staff do not see the booking link. Works on today + 5, where each test creates
+// its own slot.
 
-const login = async (page: Page, email: string) => {
-  await page.goto('/login');
-  await page.locator('#login-email').fill(email);
-  await page.locator('#login-password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-};
-
-const pickTomorrow = async (page: Page) => {
-  const today = new Date();
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-  if (tomorrow.getMonth() !== today.getMonth()) {
-    await page.getByRole('button', { name: 'Next month' }).click();
-  }
-  await page
-    .getByRole('button', { name: String(tomorrow.getDate()), exact: true })
-    .click();
-};
+const DAY = dayFromToday(5);
 
 test.describe('Book a table', () => {
   test('a visitor is sent to the login page', async ({ page }) => {
@@ -29,25 +14,31 @@ test.describe('Book a table', () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
-  test('a hiker books a table and sees the confirmation', async ({ page }) => {
-    await login(page, MARIO);
-    await expect(page).toHaveURL(/\/book-table$/);
-    await pickTomorrow(page);
-    await page.getByRole('button', { name: /^13:00/ }).click();
-    await page.getByRole('button', { name: 'Increase party size' }).click();
-    await page.getByRole('button', { name: 'Book Table' }).click();
-    await expect(page.getByText(/Booking #\d+ confirmed/)).toBeVisible();
-  });
+  test('a hiker books a table and sees the confirmation', async ({ page, warden, newHiker }) => {
+    await createSlot(warden, DAY, '13:00');
+    const hiker = await newHiker();
+    await loginAs(page, hiker.email);
+    await page.goto('/book-table');
 
-  test('the book button stays disabled until a time is chosen', async ({ page }) => {
-    await login(page, MARIO);
-    await expect(page.getByRole('button', { name: 'Book Table' })).toBeDisabled();
+    const bookButton = page.getByRole('button', { name: 'Book Table' });
+    await expect(bookButton).toBeDisabled();
+    await pickDate(page, DAY);
+    await timeButton(page, '13:00').click();
+    await setPartySize(page, 2);
+    await bookButton.click();
+    await expect(page.getByText(/Booking #\d+ confirmed/)).toBeVisible();
+
+    expect(await bookingsOf(hiker.api)).toContainEqual(
+      expect.objectContaining({ date: DAY, slot: '13:00', partySize: 2 }),
+    );
   });
 
   test('staff do not see the Book a Table link', async ({ page }) => {
-    await login(page, EMPLOYEE);
-    await expect(
-      page.getByRole('banner').getByRole('link', { name: 'Book a Table' }),
-    ).toHaveCount(0);
+    await loginAs(page, EMPLOYEE);
+    await page.goto('/');
+    const banner = page.getByRole('banner');
+    // Why: wait for the header to know the user, or the missing link would prove nothing
+    await expect(banner.getByRole('link', { name: 'Staff workspace' })).toBeVisible();
+    await expect(banner.getByRole('link', { name: 'Book a Table' })).toHaveCount(0);
   });
 });

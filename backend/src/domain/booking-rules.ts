@@ -1,6 +1,6 @@
-import { DateTime } from "luxon";
 import { Slot } from "../models/entities/slot";
-import { BOOKING_CUTOFF_HOURS, CHANGE_BOOKING_CUTOFF_HOURS, HUT_TIMEZONE } from "../config/config";
+import { BOOKING_CUTOFF_HOURS, CHANGE_BOOKING_CUTOFF_HOURS } from "../config/config";
+import { slotStart } from "../services/date-service";
 
 export type TableAvailability = {
     table_number: number;
@@ -36,10 +36,8 @@ export const isChangeOpen = (date: string, start_time: string, now: Date = new D
     isBeforeCutoff(date, start_time, CHANGE_BOOKING_CUTOFF_HOURS, now);
 
 /** true if `now` is at most `hours` hours before the slot start (in HUT_TIMEZONE). */
-const isBeforeCutoff = (date: string, start_time: string, hours: number, now: Date): boolean => {
-    const slot_start = DateTime.fromISO(`${date}T${start_time}`, { zone: HUT_TIMEZONE });
-    return now.getTime() <= slot_start.minus({ hours }).toMillis();
-};
+const isBeforeCutoff = (date: string, start_time: string, hours: number, now: Date): boolean =>
+    now.getTime() <= slotStart(date, start_time).minus({ hours }).toMillis();
 
 /**
  * Decides how to seat a party: it stays on one table if possible (the smallest

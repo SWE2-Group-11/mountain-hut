@@ -1,12 +1,33 @@
-import { getPopularHikes, saveHike } from '../dao/hike-dao';
+import {
+    completeHike,
+    getActiveHikes,
+    getHikeById,
+    getHikesByHiker,
+    getPopularHikes,
+    saveHike
+} from '../dao/hike-dao';
+import { inTransaction } from '../database/database';
+import { intervalsOverlap, isInProgress, occupiedInterval } from '../domain/hike-rules';
 import type {
+    ActiveHikeResponseDTO,
+    CompleteHikeResponseDTO,
     GetPopularHikesRequestDTO,
+    HikeResponseDTO,
     PopularHikeResponseDTO,
     RegisterHikeRequestDTO,
     RegisterHikeResponseDTO
 } from '../models/dto/hike-dto';
 import { BadRequestError } from '../models/errors/badrequest-error';
-import { hikeToResponseDTO, popularHikeToResponseDTO } from '../services/mapper-service';
+import { ConflictError } from '../models/errors/conflict-error';
+import { ForbiddenError } from '../models/errors/forbidden-error';
+import { NotFoundError } from '../models/errors/notfound-error';
+import { toTimestamp } from '../services/date-service';
+import {
+    activeHikeToResponseDTO,
+    hikeToResponseDTO,
+    hikeWithStatusToResponseDTO,
+    popularHikeToResponseDTO
+} from '../services/mapper-service';
 
 /**
  * Registers a planned hike for the authenticated hiker.
@@ -14,23 +35,42 @@ import { hikeToResponseDTO, popularHikeToResponseDTO } from '../services/mapper-
  * @param request The validated itinerary and planned times in UTC.
  * @returns The saved hike with its generated ID and a null completion time.
  * @throws BadRequestError if the planned departure is at or before the current time.
+ * @throws ConflictError if the hiker has a hike in progress (departed and not confirmed yet),
+ * or if the hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored).
  */
 export const registerHike = (
     hikerId: number,
     request: RegisterHikeRequestDTO
 ): RegisterHikeResponseDTO => {
-    if(Date.parse(request.plannedDepartureAt) <= Date.now())
+    const now = new Date();
+    if (Date.parse(request.plannedDepartureAt) <= now.getTime())
         throw new BadRequestError("Planned departure must be in the future")
 
-    const hike = saveHike(hikerId, {
+    const newHike = {
         destination: request.destination,
         route: request.route,
         passage_points: request.passagePoints,
         planned_departure_at: request.plannedDepartureAt,
         expected_return_at: request.expectedReturnAt,
-    })
+    };
 
-    return hikeToResponseDTO(hike);
+    return inTransaction(() => {
+        const hikes = getHikesByHiker(hikerId);
+
+        // The real end of a hike in progress is unknown: the hiker must confirm it first
+        if (hikes.some((h) => isInProgress(h, now)))
+            throw new ConflictError("Confirm the end of the current hike before registering a new one");
+
+        const requested = { start: newHike.planned_departure_at, end: newHike.expected_return_at };
+        const overlaps = hikes.some((h) => {
+            const interval = occupiedInterval(h);
+            return interval !== null && intervalsOverlap(interval, requested);
+        });
+        if (overlaps)
+            throw new ConflictError("The hike overlaps another registered hike");
+
+        return hikeToResponseDTO(saveHike(hikerId, newHike));
+    });
 }
 
 /**
@@ -38,4 +78,52 @@ export const registerHike = (
  * @param query The validated query with an optional limit. Omit it to return all hikes.
  * @returns The predefined hikes ordered by destination, with their passage points in route order.
  */
-export const listPopularHikes = ({limit}: GetPopularHikesRequestDTO): PopularHikeResponseDTO[] => getPopularHikes(limit).map(popularHikeToResponseDTO)
+export const listPopularHikes = ({ limit }: GetPopularHikesRequestDTO): PopularHikeResponseDTO[] => getPopularHikes(limit).map(popularHikeToResponseDTO)
+
+/**
+ * Retrieves the hikes in progress of all hikers, so the staff can monitor their expected return times.
+ * A hike is in progress if it has departed and is not completed yet; overdue hikes are included.
+ * @returns The active hikes with their hiker's contacts and passage points in route order,
+ * earliest expected return first, so overdue hikes come first (empty if none).
+ */
+export const listActiveHikes = (): ActiveHikeResponseDTO[] =>
+    getActiveHikes(new Date()).map(activeHikeToResponseDTO);
+
+/**
+ * Marks a hike of the authenticated hiker as completed at the current time.
+ * If the hike has not started yet, it is marked as cancelled (the state is derived from the times).
+ * @param hikerId The account ID of the authenticated hiker.
+ * @param hikeId The ID of the hike to complete.
+ * @returns The updated hike, with its completion time.
+ * @throws NotFoundError if the hike does not exist.
+ * @throws ForbiddenError if the hike belongs to another hiker.
+ * @throws ConflictError if the hike is already completed or cancelled.
+ */
+export const confirmHikeCompletion = (hikerId: number, hikeId: number): CompleteHikeResponseDTO =>
+    inTransaction(() => {
+        const hike = getHikeById(hikeId);
+        if (!hike)
+            throw new NotFoundError("The hike does not exist");
+        if (hike.hiker_id !== hikerId)
+            throw new ForbiddenError("This hike does not belong to the authenticated hiker");
+        if (hike.completed_at !== null)
+            throw new ConflictError("The hike is already completed or cancelled");
+
+        const now = new Date();
+        if (!completeHike(hikeId, now))
+            throw new ConflictError("The hike could not be completed");
+
+        hike.completed_at = toTimestamp(now);
+        return hikeToResponseDTO(hike);
+    });
+
+/**
+ * Retrieves all the hikes registered by the authenticated hiker, with their current state.
+ * @param hikerId The account ID of the authenticated hiker.
+ * @returns The hikes with their passage points in route order and their state,
+ * most recent departure first (empty if none).
+ */
+export const listOwnHikes = (hikerId: number): HikeResponseDTO[] => {
+    const now = new Date();
+    return getHikesByHiker(hikerId).map((h) => hikeWithStatusToResponseDTO(h, now));
+};

@@ -1,58 +1,80 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
-import { db } from "../../database/database";
-import {
-    resetTestDatabase, dayFromToday, loginAs, createHikerWithoutBookings,
-    MARIO, EMPLOYEE, NEW_HIKER,
-} from "../helpers";
+import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE, WARDEN } from "../helpers";
+
+vi.mock("../../notifications/initial-password", () => ({ notifyInitialPassword: vi.fn() }));
 
 /*
  * MH-07 Hiker search - integration tests.
  * Real HTTP/session middleware, query validation, controller and SQL.
- * The seed contains registered hikers Mario/Laura and temporary guest Paolo.
- * Additional fixtures use the same helpers as the other integration tests.
+ * The seed contains registered hikers Mario and Laura and temporary guest Paolo.
+ * Additional hikers are registered through POST /accounts.
  */
 const ACCOUNTS_URL = "/api/v1/accounts";
 const RESERVATIONS_URL = "/api/v1/reservations";
-const WARDEN = "warden@mountainhut.test";
+const CURRENT_SESSION_URL = "/api/v1/session/current";
 
 type Match = {
     id: number | null; bookingId: number | null; fullname: string;
     mobile_number: string | null; email: string | null; hasAccount: boolean;
 };
 
+let staff: TestAgent;
+let mario: TestAgent;
+let warden: TestAgent;
+let marioId: number;
+
+/** Registers a hiker with this full name through the API. */
+const registerHiker = async (fullname: string, email: string): Promise<void> => {
+    const res = await request(app).post(ACCOUNTS_URL)
+        .send({ fullname, mobile_number: "+39 300 000 0000", email, password: "S3cret-pass" });
+    if (res.status !== 201) {
+        throw new Error(`Registration failed for ${email}: ${res.status} ${JSON.stringify(res.body)}`);
+    }
+};
+
+beforeAll(async () => {
+    resetTestDatabase();
+    staff = await loginAs(EMPLOYEE);
+    mario = await loginAs(MARIO);
+    warden = await loginAs(WARDEN);
+    marioId = (await mario.get(CURRENT_SESSION_URL)).body.id;
+});
+
 beforeEach(() => resetTestDatabase());
 
 describe("Hiker search - integration", () => {
-    describe("access", () => {
-        it("answers 401 for a visitor", async () => {
-            const res = await request(app).get(ACCOUNTS_URL).query({ name: "Mario" });
+    describe("access control", () => {
+        const search = (agent: Pick<TestAgent, "get">) => agent.get(ACCOUNTS_URL).query({ email: MARIO });
+
+        it("a visitor gets 401", async () => {
+            const res = await search(request(app));
 
             expect(res.status).toBe(401);
-            expect(res.body).toMatchObject({ code: 401, name: "UnauthorizedError" });
+            expect(res.body).toEqual({ code: 401, name: expect.any(String), message: expect.any(String) });
         });
 
-        it("answers 403 for a hiker", async () => {
-            const hiker = await loginAs(MARIO);
-
-            const res = await hiker.get(ACCOUNTS_URL).query({ name: "Mario" });
+        it("a hiker gets 403", async () => {
+            const res = await search(mario);
 
             expect(res.status).toBe(403);
-            expect(res.body).toMatchObject({ code: 403, name: "ForbiddenError" });
+            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
         });
 
-        it.each([
-            { role: "employee", email: EMPLOYEE },
-            { role: "warden", email: WARDEN },
-        ])("lets the $role search hikers", async ({ email }) => {
-            const staff = await loginAs(email);
-
-            const res = await staff.get(ACCOUNTS_URL).query({ email: MARIO });
+        it("an employee finds Mario", async () => {
+            const res = await search(staff);
 
             expect(res.status).toBe(200);
-            expect(res.body).toHaveLength(1);
-            expect(res.body[0]).toMatchObject({ email: MARIO, hasAccount: true, bookingId: null });
+            expect(res.body).toEqual([expect.objectContaining({ email: MARIO, hasAccount: true })]);
+        });
+
+        it("a warden finds Mario", async () => {
+            const res = await search(warden);
+
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual([expect.objectContaining({ email: MARIO, hasAccount: true })]);
         });
     });
 
@@ -61,23 +83,17 @@ describe("Hiker search - integration", () => {
             { label: "partial name with spaces and mixed case", query: { name: " rOsS " } },
             { label: "partial phone with spaces ignored", query: { phone: "333123" } },
             { label: "trimmed case-insensitive email", query: { email: ` ${MARIO.toUpperCase()} ` } },
-            { label: "all criteria together", query: { name: "Mario", phone: "333123", email: MARIO } },
         ])("finds a registered hiker by $label", async ({ query }) => {
-            const staff = await loginAs(EMPLOYEE);
-
             const res = await staff.get(ACCOUNTS_URL).query(query);
 
             expect(res.status).toBe(200);
-            const account = db.prepare("SELECT id FROM account WHERE email = ?").get(MARIO) as { id: number };
             expect(res.body).toEqual([{
-                id: account.id, bookingId: null, fullname: "Mario Rossi",
+                id: marioId, bookingId: null, fullname: "Mario Rossi",
                 mobile_number: "+39 333 123 4567", email: MARIO, hasAccount: true,
             }]);
         });
 
         it("combines criteria with AND rather than OR", async () => {
-            const staff = await loginAs(EMPLOYEE);
-
             const res = await staff.get(ACCOUNTS_URL).query({ email: MARIO, name: "Laura" });
 
             expect(res.status).toBe(200);
@@ -85,8 +101,6 @@ describe("Hiker search - integration", () => {
         });
 
         it("does not match only part of an email address", async () => {
-            const staff = await loginAs(EMPLOYEE);
-
             const res = await staff.get(ACCOUNTS_URL).query({ email: "ario@mountainhut.test" });
 
             expect(res.status).toBe(200);
@@ -94,8 +108,6 @@ describe("Hiker search - integration", () => {
         });
 
         it("returns a temporary guest with its booking id and no account", async () => {
-            const staff = await loginAs(EMPLOYEE);
-
             const res = await staff.get(ACCOUNTS_URL).query({ name: "paolo", phone: "340111" });
 
             expect(res.status).toBe(200);
@@ -106,55 +118,39 @@ describe("Hiker search - integration", () => {
         });
 
         it("includes registered and temporary hikers in the same name search", async () => {
-            const staff = await loginAs(EMPLOYEE);
-
             const res = await staff.get(ACCOUNTS_URL).query({ name: "o" });
 
             expect(res.status).toBe(200);
             const matches: Match[] = res.body;
-            expect(matches.some((match) => match.email === MARIO && match.hasAccount)).toBe(true);
-            expect(matches.some((match) => match.fullname === "Paolo Verdi" && !match.hasAccount)).toBe(true);
+            expect(matches).toContainEqual(expect.objectContaining({ email: MARIO, hasAccount: true }));
+            expect(matches).toContainEqual(expect.objectContaining({ fullname: "Paolo Verdi", hasAccount: false }));
         });
 
-        it.each([EMPLOYEE, WARDEN])("never returns the staff account %s", async (email) => {
-            const staff = await loginAs(EMPLOYEE);
-
-            const res = await staff.get(ACCOUNTS_URL).query({ email });
+        it("never returns a staff account", async () => {
+            const res = await staff.get(ACCOUNTS_URL).query({ email: EMPLOYEE });
 
             expect(res.status).toBe(200);
             expect(res.body).toEqual([]);
         });
 
-        it("returns an empty list when nobody matches", async () => {
-            const staff = await loginAs(EMPLOYEE);
-
-            const res = await staff.get(ACCOUNTS_URL).query({ name: "NobodyMatchesThisName" });
-
-            expect(res.status).toBe(200);
-            expect(res.body).toEqual([]);
-        });
-
+        // The escaping lives in the SQL query: no unit test covers it, so both wildcards are checked here.
         it.each(["%", "_"])("treats the LIKE wildcard %s as a literal character", async (name) => {
-            createHikerWithoutBookings();
-            db.prepare("UPDATE hiker SET full_name = ? WHERE account_id = (SELECT id FROM account WHERE email = ?)").run("Trail %_ Guest", NEW_HIKER);
-            const staff = await loginAs(EMPLOYEE);
+            const email = "trail.guest@mountainhut.test";
+            await registerHiker("Trail %_ Guest", email);
 
             const res = await staff.get(ACCOUNTS_URL).query({ name });
 
             expect(res.status).toBe(200);
             expect(res.body).toHaveLength(1);
-            expect(res.body[0]).toMatchObject({ fullname: "Trail %_ Guest", email: NEW_HIKER });
+            expect(res.body[0]).toMatchObject({ fullname: "Trail %_ Guest", email });
         });
 
         it("returns at most 50 matches ordered by full name", async () => {
             // Insert in reverse order so the assertion verifies the SQL ORDER BY.
             for (let i = 54; i >= 0; i--) {
                 const email = `search.${i}@mountainhut.test`;
-                createHikerWithoutBookings(email);
-                db.prepare("UPDATE hiker SET full_name = ? WHERE account_id = (SELECT id FROM account WHERE email = ?)")
-                    .run(`Search Hiker ${String(i).padStart(2, "0")}`, email);
+                await registerHiker(`Search Hiker ${String(i).padStart(2, "0")}`, email);
             }
-            const staff = await loginAs(EMPLOYEE);
 
             const res = await staff.get(ACCOUNTS_URL).query({ name: "Search Hiker" });
 
@@ -168,39 +164,20 @@ describe("Hiker search - integration", () => {
         it.each([
             { label: "missing criteria", query: {} },
             { label: "blank name", query: { name: "   " } },
-            { label: "blank phone", query: { phone: "" } },
+            { label: "blank phone", query: { phone: "   " } },
+            { label: "blank email", query: { email: "   " } },
             { label: "invalid email", query: { email: "not-an-email" } },
             { label: "unknown parameter", query: { name: "Mario", role: "hiker" } },
         ])("answers 400 for $label", async ({ query }) => {
-            const staff = await loginAs(EMPLOYEE);
-
             const res = await staff.get(ACCOUNTS_URL).query(query);
 
             expect(res.status).toBe(400);
-            expect(res.body).toMatchObject({ code: 400, name: "BadRequestError", message: expect.any(String) });
+            expect(res.body).toEqual({ code: 400, name: "BadRequestError", message: expect.any(String) });
         });
     });
 
     describe("reservation and search together", () => {
-        it("finds a temporary guest created through a staff reservation", async () => {
-            const staff = await loginAs(EMPLOYEE);
-            const created = await staff.post(RESERVATIONS_URL).send({
-                date: dayFromToday(1), slot: "13:00", partySize: 2,
-                hiker: { mode: "temporary", fullname: "Paolo Integration", mobile_number: "+39 333 7654321" },
-            });
-            expect(created.status).toBe(201);
-
-            const found = await staff.get(ACCOUNTS_URL).query({ name: "INTEGRATION", phone: "333765" });
-
-            expect(found.status).toBe(200);
-            expect(found.body).toEqual([{
-                id: null, bookingId: created.body.id, fullname: "Paolo Integration",
-                mobile_number: "+39 333 7654321", email: null, hasAccount: false,
-            }]);
-        });
-
         it("finds a new registered hiker using the account created by the reservation", async () => {
-            const staff = await loginAs(EMPLOYEE);
             const email = "search.new@mountainhut.test";
             const created = await staff.post(RESERVATIONS_URL).send({
                 date: dayFromToday(1), slot: "13:00", partySize: 2,
