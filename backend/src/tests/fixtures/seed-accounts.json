@@ -9,5 +9,10 @@
     {
         "role": "hiker", "email": "laura@mountainhut.test", "password": "password",
         "name": "Laura Bianchi", "mobile": "+39 347 987 6543"
+    },
+    {
+        "role": "hiker", "email": "elena.conti@mountainhut.test", "password": "password",
+        "name": "Elena Conti", "mobile": "+39 345 222 3344",
+        "emergency_contact": "Marco Conti, +39 345 999 8877"
     }
 ]

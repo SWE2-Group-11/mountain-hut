@@ -2,7 +2,15 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
 import { resetTestDatabase } from "../helpers";
-import { errorBody, loginSeedRoles, SEED_ACTIVE_HIKE, SEED_OVERDUE_HIKE, withTimes, type Agent } from "../hike-test-helpers";
+import {
+    errorBody,
+    loginSeedRoles,
+    SEED_ACTIVE_HIKE,
+    SEED_IN_PROGRESS_HIKE,
+    SEED_OVERDUE_HIKE,
+    withTimes,
+    type Agent
+} from "../hike-test-helpers";
 
 /*
  * View active hikes (story MH-21) - integration tests.
@@ -18,7 +26,7 @@ const ACTIVE_HIKES_URL = "/api/v1/hikes/active";
 const completionUrl = (hikeId: number): string => `/api/v1/hikes/${hikeId}/completion`;
 
 // Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
-// 5 (Mario, cancelled). Only 1 and 3 are in progress.
+// 5 (Mario, cancelled), 6 (Elena, active). Only 1, 3 and 6 are in progress.
 const OVERDUE_HIKE = {
     ...SEED_OVERDUE_HIKE,
     hiker: { id: 4, fullname: "Laura Bianchi", mobileNumber: "+39 347 987 6543", emergencyContact: null },
@@ -27,6 +35,12 @@ const OVERDUE_HIKE = {
 const ACTIVE_HIKE = {
     ...SEED_ACTIVE_HIKE,
     hiker: { id: 3, fullname: "Mario Rossi", mobileNumber: "+39 333 123 4567", emergencyContact: "Giulia Rossi, +39 333 765 4321" },
+    overdue: false,
+};
+const IN_PROGRESS_HIKE = {
+    ...SEED_IN_PROGRESS_HIKE,
+    // 5th account in seed-accounts.json
+    hiker: { id: 5, fullname: "Elena Conti", mobileNumber: "+39 345 222 3344", emergencyContact: "Marco Conti, +39 345 999 8877" },
     overdue: false,
 };
 
@@ -40,12 +54,13 @@ type ActiveHikeBody = {
 describe("GET /api/v1/hikes/active", () => {
     let mario: Agent;
     let laura: Agent;
+    let elena: Agent;
     let employee: Agent;
     let warden: Agent;
 
     // Each role logs in once (see loginSeedRoles): sessions survive the reset before each test.
     beforeAll(async () => {
-        ({ mario, laura, employee, warden } = await loginSeedRoles());
+        ({ mario, laura, elena, employee, warden } = await loginSeedRoles());
     });
 
     beforeEach(resetTestDatabase);
@@ -59,21 +74,21 @@ describe("GET /api/v1/hikes/active", () => {
     };
 
     /**
-     * Checks the seed list: only the overdue hike and the active hike, earliest expected return first,
+     * Checks the seed list: only the overdue hike and the two active hikes, earliest expected return first,
      * with every field. Every hike has departed, returns after its departure, and is flagged overdue
      * only if its expected return has passed.
      */
     const expectSeedList = (body: ActiveHikeBody[], before: number, after: number): void => {
-        expect(body).toEqual([withTimes(OVERDUE_HIKE), withTimes(ACTIVE_HIKE)]);
+        expect(body).toEqual([withTimes(OVERDUE_HIKE), withTimes(ACTIVE_HIKE), withTimes(IN_PROGRESS_HIKE)]);
         for (const hike of body) {
             const departure = Date.parse(hike.plannedDepartureAt);
             const expectedReturn = Date.parse(hike.expectedReturnAt);
             expect(departure).toBeLessThanOrEqual(before);
             expect(departure).toBeLessThan(expectedReturn);
         }
-        const [overdue, inTime] = body;
+        const [overdue, ...inTime] = body;
         expect(Date.parse(overdue.expectedReturnAt)).toBeLessThan(before);
-        expect(Date.parse(inTime.expectedReturnAt)).toBeGreaterThan(after);
+        for (const hike of inTime) expect(Date.parse(hike.expectedReturnAt)).toBeGreaterThan(after);
     };
 
     describe("access", () => {
@@ -121,12 +136,13 @@ describe("GET /api/v1/hikes/active", () => {
             const res = await employee.get(ACTIVE_HIKES_URL);
 
             expect(res.status).toBe(200);
-            expect(res.body).toEqual([withTimes(OVERDUE_HIKE)]);
+            expect(res.body).toEqual([withTimes(OVERDUE_HIKE), withTimes(IN_PROGRESS_HIKE)]);
         });
 
         it("returns an empty list when no hike is active", async () => {
             expect((await mario.post(completionUrl(ACTIVE_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
             expect((await laura.post(completionUrl(OVERDUE_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
+            expect((await elena.post(completionUrl(IN_PROGRESS_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
 
             const res = await employee.get(ACTIVE_HIKES_URL);
 
