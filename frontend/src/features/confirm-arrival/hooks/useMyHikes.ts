@@ -9,6 +9,8 @@ export function useMyHikes() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Why the list was refreshed by itself, shown above it
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -30,7 +32,16 @@ export function useMyHikes() {
     };
   }, [reloadKey]);
 
-  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  const reload = useCallback(() => {
+    setNotice(null);
+    setReloadKey((k) => k + 1);
+  }, []);
+
+  // The hike changed while the hiker was deciding: show the new list and say why
+  const refreshWithNotice = useCallback((text: string) => {
+    setReloadKey((k) => k + 1);
+    setNotice(text);
+  }, []);
 
   // The hike was just confirmed: it is cancelled if that happened before it started
   const replaceConfirmed = useCallback((updated: RegisteredHike) => {
@@ -41,5 +52,5 @@ export function useMyHikes() {
     );
   }, []);
 
-  return { hikes, loading, error, reload, replaceConfirmed };
+  return { hikes, loading, error, notice, reload, refreshWithNotice, replaceConfirmed };
 }

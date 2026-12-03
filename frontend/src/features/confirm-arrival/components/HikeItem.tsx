@@ -16,15 +16,15 @@ const STATUS: Record<HikeStatus, { label: string; className: string }> = {
 interface HikeItemProps {
   hike: MyHike;
   onConfirmed: (updated: RegisteredHike) => void;
-  onOutdated: () => void;
+  onOutdated: (notice: string) => void;
 }
 
 export const HikeItem: React.FC<HikeItemProps> = ({ hike, onConfirmed, onOutdated }) => {
   const [asking, setAsking] = useState(false);
-  const { saving, error, confirm } = useConfirmHike(hike.id, onConfirmed, onOutdated);
 
   // Before the departure the same request cancels the hike
   const notStarted = hike.status === 'registered';
+  const { saving, error, confirm } = useConfirmHike(hike, notStarted, onConfirmed, onOutdated);
   const open = hike.status === 'registered' || hike.status === 'active' || hike.status === 'overdue';
   const badge = STATUS[hike.status];
 
