@@ -1,0 +1,185 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import { app } from "../../app";
+import { resetTestDatabase, loginAs, PASSWORD } from "../helpers";
+import {
+    errorBody,
+    loginHikerWhoMustChangePassword,
+    loginSeedRoles,
+    SEED_ACTIVE_HIKE,
+    SEED_CANCELLED_HIKE,
+    SEED_COMPLETED_HIKE,
+    SEED_OVERDUE_HIKE,
+    SEED_REGISTERED_HIKE,
+    TIMESTAMP,
+    withTimes,
+    type Agent,
+} from "../hike-test-helpers";
+
+/*
+ * List the authenticated hiker's hikes (story MH-20) - integration tests.
+ * Requirement: a hiker sees all the hikes they registered, in any state (registered, active, overdue,
+ * completed, cancelled), most recent planned departure first. The state is computed at request time
+ * from the hike times.
+ *
+ * The clock is not faked: the seed times are computed by SQLite's real "now", so faking the
+ * JavaScript clock would no longer match them. The seed's margins (at least one hour) keep each
+ * hike in its state while the tests run.
+ */
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
+
+const HIKES_URL = "/api/v1/hikes";
+const ACCOUNTS_URL = "/api/v1/accounts";
+
+type HikeStatus = "registered" | "active" | "overdue" | "completed" | "cancelled";
+
+// The seed hikes as this endpoint returns them: the shared seed fields, completedAt and the state.
+const MARIO_ACTIVE = { ...SEED_ACTIVE_HIKE, completedAt: null, status: "active" };
+const LAURA_REGISTERED = { ...SEED_REGISTERED_HIKE, completedAt: null, status: "registered" };
+const LAURA_OVERDUE = { ...SEED_OVERDUE_HIKE, completedAt: null, status: "overdue" };
+const MARIO_COMPLETED = { ...SEED_COMPLETED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), status: "completed" };
+const MARIO_CANCELLED = { ...SEED_CANCELLED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), status: "cancelled" };
+
+type HikeBody = {
+    id: number;
+    plannedDepartureAt: string;
+    expectedReturnAt: string;
+    completedAt: string | null;
+    status: HikeStatus;
+};
+
+describe("GET /api/v1/hikes", () => {
+    let mario: Agent;
+    let laura: Agent;
+    let employee: Agent;
+    let warden: Agent;
+
+    // Each role logs in once (see loginSeedRoles): sessions survive the reset before each test.
+    beforeAll(async () => {
+        ({ mario, laura, employee, warden } = await loginSeedRoles());
+    });
+
+    beforeEach(resetTestDatabase);
+
+    /** Lists the hikes and records the time just before (truncated to the second) and just after the request. */
+    const listHikes = async (agent: Agent) => {
+        const before = Math.floor(Date.now() / 1000) * 1000;
+        const res = await agent.get(HIKES_URL);
+        const after = Date.now();
+        return { res, before, after };
+    };
+
+    /**
+     * Checks that the times of a hike agree with its state, as the state is derived from the times:
+     * registered: not departed yet; active: departed, expected return not passed; overdue: expected
+     * return passed; completed: confirmed at or after departure; cancelled: confirmed before departure.
+     */
+    const expectStatusMatchesTimes = (hike: HikeBody, before: number, after: number): void => {
+        const departure = Date.parse(hike.plannedDepartureAt);
+        const expectedReturn = Date.parse(hike.expectedReturnAt);
+        expect(expectedReturn).toBeGreaterThan(departure);
+        switch (hike.status) {
+            case "registered":
+                expect(hike.completedAt).toBeNull();
+                expect(departure).toBeGreaterThan(after);
+                break;
+            case "active":
+                expect(hike.completedAt).toBeNull();
+                expect(departure).toBeLessThanOrEqual(before);
+                expect(expectedReturn).toBeGreaterThan(after);
+                break;
+            case "overdue":
+                expect(hike.completedAt).toBeNull();
+                expect(departure).toBeLessThanOrEqual(before);
+                expect(expectedReturn).toBeLessThan(before);
+                break;
+            case "completed":
+                expect(Date.parse(hike.completedAt!)).toBeGreaterThanOrEqual(departure);
+                break;
+            case "cancelled":
+                expect(Date.parse(hike.completedAt!)).toBeLessThan(departure);
+                break;
+        }
+    };
+
+    /** Checks that the list is ordered by planned departure, most recent first. */
+    const expectMostRecentDepartureFirst = (body: HikeBody[]): void => {
+        const departures = body.map((hike) => Date.parse(hike.plannedDepartureAt));
+        for (let i = 1; i < departures.length; i++) {
+            expect(departures[i]).toBeLessThan(departures[i - 1]);
+        }
+    };
+
+    describe("access", () => {
+        it("answers 401 to a visitor", async () => {
+            const res = await request(app).get(HIKES_URL);
+
+            expect(res.status).toBe(401);
+            expect(res.body).toEqual(errorBody(401));
+        });
+
+        it("answers 403 to an employee", async () => {
+            const res = await employee.get(HIKES_URL);
+
+            expect(res.status).toBe(403);
+            expect(res.body).toEqual(errorBody(403));
+        });
+
+        it("answers 403 to a warden", async () => {
+            const res = await warden.get(HIKES_URL);
+
+            expect(res.status).toBe(403);
+            expect(res.body).toEqual(errorBody(403));
+        });
+
+        it("answers 403 to a hiker who must change the password", async () => {
+            // The account is created by a staff booking in "registered" mode, after the reset that deletes it
+            const newHiker = await loginHikerWhoMustChangePassword(employee);
+
+            // The hiker has no hikes: without the password-change guard the answer would be 200 with []
+            const res = await newHiker.get(HIKES_URL);
+
+            expect(res.status).toBe(403);
+            expect(res.body).toEqual(errorBody(403));
+        });
+
+        it("lists only the hiker's own hikes, most recent planned departure first, with every field and their state", async () => {
+            // Laura's hikes 2 and 3 are not in Mario's list
+            const { res, before, after } = await listHikes(mario);
+
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual([withTimes(MARIO_CANCELLED), withTimes(MARIO_ACTIVE), withTimes(MARIO_COMPLETED)]);
+            expectMostRecentDepartureFirst(res.body);
+            for (const hike of res.body) expectStatusMatchesTimes(hike, before, after);
+        });
+    });
+
+    describe("behaviour", () => {
+        it("shows a registered hike and an overdue hike, with their state", async () => {
+            // Mario's hikes 1, 4 and 5 are not in Laura's list
+            const { res, before, after } = await listHikes(laura);
+
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual([withTimes(LAURA_REGISTERED), withTimes(LAURA_OVERDUE)]);
+            expectMostRecentDepartureFirst(res.body);
+            for (const hike of res.body) expectStatusMatchesTimes(hike, before, after);
+        });
+
+        it("returns an empty list to a hiker with no hikes", async () => {
+            // A new account registered through the API, after the reset that deletes it
+            const account = await request(app).post(ACCOUNTS_URL).send({
+                fullname: "Nora Nohikes",
+                mobile_number: "+39 333 0001111",
+                email: "nora.nohikes@mountainhut.test",
+                password: PASSWORD,
+            });
+            expect(account.status).toBe(201);
+            const newHiker = await loginAs("nora.nohikes@mountainhut.test");
+
+            const res = await newHiker.get(HIKES_URL);
+
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual([]);
+        });
+    });
+});

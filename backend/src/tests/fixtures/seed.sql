@@ -91,3 +91,12 @@ INSERT INTO passage_point (hike_id, position, name) VALUES
     (1, 2, 'Chiaretto lake'),
     (3, 1, 'Pian del Re'),
     (3, 2, 'Fiorenza lake');
+
+-- Elena (account 5), active: left one hour ago, back in five hours (after Mario's active hike).
+-- Read by the active hikes tests.
+INSERT INTO hike (id, hiker_id, destination, route, planned_departure_at, expected_return_at, completed_at) VALUES
+    (6, 5, 'Punta Udine', 'along the Viso lakes path',
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 hours'), NULL);
+INSERT INTO passage_point (hike_id, position, name) VALUES
+    (6, 1, 'Pian del Re'),
+    (6, 2, 'Lausetto lake');

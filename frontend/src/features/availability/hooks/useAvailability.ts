@@ -127,6 +127,7 @@ export function useAvailability() {
     selectedTime,
     partySize,
     slots,
+    selectedSlot,
     slotsLoading,
     slotsError,
     maxPartySize,

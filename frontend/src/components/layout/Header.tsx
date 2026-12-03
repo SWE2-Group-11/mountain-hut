@@ -38,10 +38,17 @@ export const Header: React.FC = () => {
     { to: '/book-table', label: 'Book a Table', visible: canSeeBooking, highlighted: true },
     // Staff have one entry to their workspace; its own menu lists the staff pages
     { to: '/staff/reserve', label: 'Staff workspace', visible: isStaff, highlighted: true },
+    
   ].filter((link) => link.visible);
 
   // The pages of the signed-in person live in the account menu, not in the main menu
-  const accountLinks: AccountLink[] = canSeeMyBookings ? [{ to: '/my-bookings', label: 'My bookings' }] : [];
+const accountLinks: AccountLink[] = canSeeMyBookings
+  ? [
+      { to: '/my-bookings', label: 'My bookings' },
+      { to: '/register-hike', label: 'Register a hike' },
+            { to: '/my-hikes', label: 'My hikes' },
+    ]
+  : [];
 
   const desktopLinkClass = ({ to, highlighted }: NavLink) =>
     `transition-colors ${
