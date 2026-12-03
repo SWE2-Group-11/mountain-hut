@@ -15,8 +15,8 @@ import { NotFoundError } from "../models/errors/notfound-error";
  * @throws {NotFoundError} - If the slot with the specified date and start time is not found.
  * @throws {BadRequestError} - If the slot has already started.
 */
-export const defineMenu = ({ date, startTime, menu }: DefineMenuRequestDTO): SlotMenuDTO =>
-    inTransaction(() => {
+export const defineMenu = ({ date, startTime, menu }: DefineMenuRequestDTO): SlotMenuDTO => {
+    const updated = inTransaction(() => {
         const slot = getSlot(date, startTime);
         if (!slot) {
             throw new NotFoundError(`Slot not found`);
@@ -24,14 +24,11 @@ export const defineMenu = ({ date, startTime, menu }: DefineMenuRequestDTO): Slo
         if (!isMenuChangeOpen(slot.date, slot.start_time)) {
             throw new BadRequestError("The menu can be changed only before the slot starts");
         }
-
-        const updated = updateSlotMenu(date, startTime, menu);
-        if (!updated) {
-            throw new NotFoundError(`Slot not found`);
-        }
-
-        return new SlotMenuDTO(updated.date, updated.start_time, updated.menu);
+        // getSlot above runs in the same IMMEDIATE transaction, so the row cannot disappear here
+        return updateSlotMenu(date, startTime, menu)!;
     });
+    return new SlotMenuDTO(updated.date, updated.start_time, updated.menu);
+};
 
 /** Returns saved menus that can be reused as editable drafts for another slot.
  * @param {GetReusableMenusRequestDTO} request - The request object containing optional date range and limit for fetching reusable menus.
