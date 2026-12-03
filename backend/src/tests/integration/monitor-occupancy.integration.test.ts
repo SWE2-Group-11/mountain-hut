@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
 import {
@@ -7,9 +7,13 @@ import {
     loginAs,
     MARIO,
     EMPLOYEE,
+    WARDEN,
     ALPINE_MENU,
     DINNER_MENU,
 } from "../helpers";
+
+// A hiker's booking sends a confirmation email: it lands in the in-memory inbox of the shared fake
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 /*
  * MH-252 Monitor occupancy (story MH-12) - integration tests.
@@ -22,8 +26,6 @@ import {
 const OCCUPANCY_URL = "/api/v1/slots/occupancy";
 const SLOTS_URL = "/api/v1/slots";
 const RESERVATIONS_URL = "/api/v1/reservations";
-
-const WARDEN = "warden@mountainhut.test";
 
 const tomorrow = dayFromToday(1);
 const dayAfter = dayFromToday(2);
