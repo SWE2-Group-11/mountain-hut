@@ -6,6 +6,7 @@ import { type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
 import { Hike } from "../../models/entities/hike";
 import { PopularHike } from "../../models/entities/popular_hike";
 import { BadRequestError } from "../../models/errors/badrequest-error";
+import { ConflictError } from "../../models/errors/conflict-error";
 
 // Isolate persistence; keep real response mapping
 vi.mock("../../dao/hike-dao", () => ({ saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn() }));
@@ -20,6 +21,14 @@ const REQUEST: RegisterHikeRequestDTO = {
     plannedDepartureAt: "2030-06-15T09:00:00Z",
     expectedReturnAt: "2030-06-15T15:00:00Z",
 };
+const SAVED = { id: 1, ...REQUEST, completedAt: null };
+
+const IN_PROGRESS = "Confirm the end of the current hike before registering a new one";
+const OVERLAP = "The hike overlaps another registered hike";
+
+/** Another hike of the same hiker, as returned by the DAO. */
+const otherHike = (plannedDepartureAt: string, expectedReturnAt: string, completedAt: string | null = null): Hike =>
+    new Hike(2, HIKER_ID, "Colle delle Traversette", "via the Po springs", [], plannedDepartureAt, expectedReturnAt, completedAt);
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -27,16 +36,15 @@ beforeEach(() => {
     vi.setSystemTime(new Date(NOW));
     vi.mocked(inTransaction).mockImplementation((callback) => callback());
     vi.mocked(getHikesByHiker).mockReturnValue([]);
+    vi.mocked(saveHike).mockReturnValue(new Hike(1, HIKER_ID, REQUEST.destination, REQUEST.route,
+        [...REQUEST.passagePoints], REQUEST.plannedDepartureAt, REQUEST.expectedReturnAt, null));
 });
 
 afterEach(() => vi.useRealTimers());
 
 describe("POST /hikes — registerHike controller", () => {
     it("returns the saved hike mapped to a DTO", () => {
-        vi.mocked(saveHike).mockReturnValue(new Hike(1, HIKER_ID, REQUEST.destination, REQUEST.route,
-            [...REQUEST.passagePoints], REQUEST.plannedDepartureAt, REQUEST.expectedReturnAt, null));
-
-        expect(registerHike(HIKER_ID, REQUEST)).toStrictEqual({ id: 1, ...REQUEST, completedAt: null });
+        expect(registerHike(HIKER_ID, REQUEST)).toStrictEqual(SAVED);
     });
 
     it.each([NOW, "2030-06-15T07:59:59Z"])(
@@ -50,6 +58,64 @@ describe("POST /hikes — registerHike controller", () => {
         vi.mocked(saveHike).mockReturnValue(new Hike(1, HIKER_ID, "d", "r", [], "2030-06-15T08:00:01Z", "2030-06-15T09:00:00Z"));
 
         expect(() => registerHike(HIKER_ID, { ...REQUEST, plannedDepartureAt: "2030-06-15T08:00:01Z" })).not.toThrow();
+    });
+
+    // Both hikes end before the new departure: only the in-progress rule can reject them
+    it.each([
+        ["active", otherHike("2030-06-15T07:00:00Z", "2030-06-15T08:30:00Z")],
+        ["overdue", otherHike("2030-06-15T05:00:00Z", "2030-06-15T07:00:00Z")],
+    ])("rejects a new hike while another one is %s with ConflictError", (_, current) => {
+        vi.mocked(getHikesByHiker).mockReturnValue([current]);
+
+        expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(ConflictError);
+        expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(IN_PROGRESS);
+    });
+
+    // The new hike goes from 09:00 to 15:00
+    it.each([
+        ["ends inside it", "2030-06-15T08:30:00Z", "2030-06-15T10:00:00Z"],
+        ["starts inside it", "2030-06-15T14:00:00Z", "2030-06-15T18:00:00Z"],
+        ["contains it", "2030-06-15T08:30:00Z", "2030-06-15T16:00:00Z"],
+        ["is inside it", "2030-06-15T10:00:00Z", "2030-06-15T12:00:00Z"],
+        ["has the same times", REQUEST.plannedDepartureAt, REQUEST.expectedReturnAt],
+    ])("rejects a hike when a registered hike %s with ConflictError", (_, plannedDepartureAt, expectedReturnAt) => {
+        vi.mocked(getHikesByHiker).mockReturnValue([otherHike(plannedDepartureAt, expectedReturnAt)]);
+
+        expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(ConflictError);
+        expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(OVERLAP);
+    });
+
+    it.each([
+        ["ends when it departs", "2030-06-15T08:30:00Z", REQUEST.plannedDepartureAt],
+        ["departs when it returns", REQUEST.expectedReturnAt, "2030-06-15T18:00:00Z"],
+    ])("accepts a hike when a registered hike only touches it: %s", (_, plannedDepartureAt, expectedReturnAt) => {
+        vi.mocked(getHikesByHiker).mockReturnValue([otherHike(plannedDepartureAt, expectedReturnAt)]);
+
+        expect(registerHike(HIKER_ID, REQUEST)).toStrictEqual(SAVED);
+    });
+
+    it("ignores a cancelled hike with the same times", () => {
+        vi.mocked(getHikesByHiker).mockReturnValue(
+            [otherHike(REQUEST.plannedDepartureAt, REQUEST.expectedReturnAt, "2030-06-15T07:00:00Z")]);
+
+        expect(registerHike(HIKER_ID, REQUEST)).toStrictEqual(SAVED);
+    });
+
+    it("accepts a hike overlapping only the expected return of a hike completed earlier", () => {
+        vi.mocked(getHikesByHiker).mockReturnValue(
+            [otherHike("2030-06-15T05:00:00Z", "2030-06-15T12:00:00Z", "2030-06-15T07:30:00Z")]);
+
+        expect(registerHike(HIKER_ID, REQUEST)).toStrictEqual(SAVED);
+    });
+
+    it("rejects a hike overlapping one of several registered hikes", () => {
+        vi.mocked(getHikesByHiker).mockReturnValue([
+            otherHike("2030-06-14T09:00:00Z", "2030-06-14T15:00:00Z", "2030-06-14T14:00:00Z"),
+            otherHike("2030-06-16T09:00:00Z", "2030-06-16T15:00:00Z"),
+            otherHike("2030-06-15T14:59:59Z", "2030-06-15T18:00:00Z"),
+        ]);
+
+        expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(OVERLAP);
     });
 });
 
