@@ -245,6 +245,22 @@ Base URL: `http://localhost:3000/api/v1`
   - `409 Conflict`: a target week already has reservations, so its schedule cannot be replaced; nothing was copied
   - `500 Internal Server Error`: unexpected server error
 
+### GET /hikes - Get the authenticated hiker's hikes
+
+- **Description:** returns all the hikes registered by the authenticated hiker, in any state, so the hiker can see them and choose which one to confirm. The state is computed at request time from the hike times
+- **Authentication:** required
+- **Permissions:** hiker
+- **Responses:**
+  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt` and `status`, one of:
+    - `registered`: not departed yet;
+    - `active`: departed and not confirmed yet;
+    - `overdue`: active, and the expected return time has passed;
+    - `completed`: confirmed after departure;
+    - `cancelled`: confirmed before departure
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
 ### POST /hikes - Register a hike
 
 - **Description:** registers a planned hike for the authenticated hiker before departure
@@ -261,6 +277,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `400 Bad Request`: malformed JSON, missing or invalid fields, or the planned departure time has already been reached
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required role or must change their password
+  - `409 Conflict`: the hiker has a hike in progress (departed and not confirmed yet, overdue included), or the new hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored)
   - `500 Internal Server Error`: unexpected server error
 
 ### GET /hikes/popular - Get predefined hikes
@@ -278,7 +295,7 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### PUT /slots/menu - Define the menu of a slot
 
-- **Description:** sets the menu of an existing slot, replacing the previous one. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent
+- **Description:** sets the menu of an existing slot, replacing the previous one, or removes it. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent. The menu can be set, changed or removed only before the slot starts (in the hut timezone); after that it stays as it was
 - **Authentication:** required
 - **Permissions:** employee, warden
 - **Request body:**
@@ -287,7 +304,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `menu`: required, Markdown string of at most 5000 characters with at least one non-space character (stored as sent, not trimmed), or `null` to remove the menu
 - **Responses:**
   - `200 OK`: returns the updated slot menu (`date`, `startTime`, `menu`)
-  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters
+  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters, or the slot has already started
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
   - `404 Not Found`: the slot does not exist
