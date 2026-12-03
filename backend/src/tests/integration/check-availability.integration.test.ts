@@ -99,6 +99,13 @@ describe("GET /api/v1/slots/availability", () => {
             expect(res.body).toEqual({ available: [{ tableNumber: 3, assignedSeats: 5 }], menu: ALPINE_MENU });
         });
 
+        it("returns the proposed tables and a null menu when the slot has no menu", async () => {
+            const res = await check("12:00", 2, dayFromToday(2));
+
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({ available: [{ tableNumber: 4, assignedSeats: 2 }], menu: null });
+        });
+
         it("proposes a split when the party exactly fills the free seats", async () => {
             // Why: 12:00 has exactly 7 free seats, and table 1 is partly booked in the seed (3 of 4 free),
             // so this proves the SQL subtracts the seats already taken.
