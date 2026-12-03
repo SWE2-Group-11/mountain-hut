@@ -72,6 +72,12 @@ export const HikeIdParamsSchema = z.object({
 
 export type HikeIdParamsDTO = z.infer<typeof HikeIdParamsSchema>;
 
+export const CompleteHikeRequestSchema = z.object({
+    action: z.enum(["cancel", "confirm_return"]),
+});
+
+export type CompleteHikeRequestDTO = z.infer<typeof CompleteHikeRequestSchema>;
+
 // Same shape as a registered hike: completedAt tells whether it was completed or cancelled
 export type CompleteHikeResponseDTO = RegisterHikeResponseDTO;
 

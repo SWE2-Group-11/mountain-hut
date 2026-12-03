@@ -7,9 +7,10 @@ import {
     saveHike
 } from '../dao/hike-dao';
 import { inTransaction } from '../database/database';
-import { intervalsOverlap, isInProgress, occupiedInterval } from '../domain/hike-rules';
+import { getHikeStatus, intervalsOverlap, isInProgress, occupiedInterval } from '../domain/hike-rules';
 import type {
     ActiveHikeResponseDTO,
+    CompleteHikeRequestDTO,
     CompleteHikeResponseDTO,
     GetPopularHikesRequestDTO,
     HikeResponseDTO,
@@ -90,16 +91,20 @@ export const listActiveHikes = (): ActiveHikeResponseDTO[] =>
     getActiveHikes(new Date()).map(activeHikeToResponseDTO);
 
 /**
- * Marks a hike of the authenticated hiker as completed at the current time.
- * If the hike has not started yet, it is marked as cancelled (the state is derived from the times).
+ * Cancels a planned hike or confirms a safe return for a hike in progress.
  * @param hikerId The account ID of the authenticated hiker.
- * @param hikeId The ID of the hike to complete.
+ * @param hikeId The hike ID.
+ * @param action The action chosen by the hiker.
  * @returns The updated hike, with its completion time.
  * @throws NotFoundError if the hike does not exist.
  * @throws ForbiddenError if the hike belongs to another hiker.
- * @throws ConflictError if the hike is already completed or cancelled.
+ * @throws ConflictError if the action is incompatible with the hike's current state.
  */
-export const confirmHikeCompletion = (hikerId: number, hikeId: number): CompleteHikeResponseDTO =>
+export const confirmHikeCompletion = (
+    hikerId: number,
+    hikeId: number,
+    action: CompleteHikeRequestDTO["action"],
+): CompleteHikeResponseDTO =>
     inTransaction(() => {
         const hike = getHikeById(hikeId);
         if (!hike)
@@ -110,6 +115,13 @@ export const confirmHikeCompletion = (hikerId: number, hikeId: number): Complete
             throw new ConflictError("The hike is already completed or cancelled");
 
         const now = new Date();
+        const status = getHikeStatus(hike, now);
+        const allowed = action === "cancel"
+            ? status === "registered"
+            : status === "active" || status === "overdue";
+        if (!allowed)
+            throw new ConflictError("The requested action is no longer valid for this hike");
+
         if (!completeHike(hikeId, now))
             throw new ConflictError("The hike could not be completed");
 
