@@ -166,11 +166,11 @@ Base URL: `http://localhost:3000/api/v1`
     - `{ "mode": "existing", "hikerId" }`: an existing hiker account (positive integer id)
     - `{ "mode": "temporary", "fullname", "mobile_number"? }`: a hiker without an account
     - `{ "mode": "registered", "fullname", "mobile_number", "email", "notes"?, "emergency_contact"? }`: creates a hiker account (with a generated initial password that must be changed) and books for it
-- **Rules for staff:** the booking is allowed until the slot starts (the 2-hour cutoff applies only to hikers); no confirmation email is sent
+- **Rules for staff:** the booking is allowed until the slot starts (the 2-hour cutoff applies only to hikers); no booking confirmation email is sent. In `registered` mode, the initial password is emailed to the new hiker after the booking is saved, in the background: if the email fails, the booking and the account stay valid and the password is still returned in the response
 - **Responses:**
   - `201 Created` returns the booking details (`id`, `date`, `slot`, `partySize`, `seatings`) and the declared dietary requirements (`requirements`, each with `hasAllergies` and `details`).
     - For hikers, `menu` contains the booked slot's original Markdown or `null` if no menu has been set. The booking confirmation screen can use this field.
-    - For staff, the response includes `hikerId` (`null` for a temporary hiker) and, in `registered` mode, `initialPassword` to deliver to the hiker.
+    - For staff, the response includes `hikerId` (`null` for a temporary hiker) and, in `registered` mode, `initialPassword` (format `MH-` followed by 8 digits), which is also emailed to the hiker.
   - `400 Bad Request`: missing or invalid request fields (including missing or empty `details` in a requirement, or a missing/invalid `hiker` in a staff request), slot that does not exist (hiker), slot that starts in less than 2 hours (hiker), or slot that has already started (staff)
   - `401 Unauthorized`: user is not authenticated
   - `404 Not Found`: (staff) the slot or the `existing` hiker does not exist
@@ -245,9 +245,57 @@ Base URL: `http://localhost:3000/api/v1`
   - `409 Conflict`: a target week already has reservations, so its schedule cannot be replaced; nothing was copied
   - `500 Internal Server Error`: unexpected server error
 
+### GET /hikes - Get the authenticated hiker's hikes
+
+- **Description:** returns all the hikes registered by the authenticated hiker, in any state, so the hiker can see them and choose which one to confirm. The state is computed at request time from the hike times
+- **Authentication:** required
+- **Permissions:** hiker
+- **Responses:**
+  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt` and `status`, one of:
+    - `registered`: not departed yet;
+    - `active`: departed and not confirmed yet;
+    - `overdue`: active, and the expected return time has passed;
+    - `completed`: confirmed after departure;
+    - `cancelled`: confirmed before departure
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
+### POST /hikes - Register a hike
+
+- **Description:** registers a planned hike for the authenticated hiker before departure
+- **Authentication:** required
+- **Permissions:** hiker
+- **Request body:**
+  - `destination`: required non-blank string, name of the destination
+  - `route`: required non-blank string, description of the route
+  - `passagePoints`: optional array of non-blank strings, in route order. Defaults to `[]`
+  - `plannedDepartureAt`: required future departure time in UTC, formatted `YYYY-MM-DDTHH:mm:ssZ`
+  - `expectedReturnAt`: required expected return time in the same format, later than `plannedDepartureAt`
+- **Responses:**
+  - `201 Created`: returns the registered hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). `completedAt` is `null`
+  - `400 Bad Request`: malformed JSON, missing or invalid fields, or the planned departure time has already been reached
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+  - `409 Conflict`: the hiker has a hike in progress (departed and not confirmed yet, overdue included), or the new hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored)
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /hikes/popular - Get predefined hikes
+
+- **Description:** returns predefined hikes that can be reused when registering a hike
+- **Authentication:** required
+- **Permissions:** hiker
+- **Query parameters:**
+  - `limit`: optional positive integer, maximum number of hikes to return. If omitted, returns all predefined hikes
+- **Responses:**
+  - `200 OK`: returns the list of predefined hikes ordered by destination, then by `id`, or `[]` if none exist. Each hike includes `id`, `destination`, `route` and `passagePoints`
+  - `400 Bad Request`: invalid `limit`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+
 ### PUT /slots/menu - Define the menu of a slot
 
-- **Description:** sets the menu of an existing slot, replacing the previous one. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent
+- **Description:** sets the menu of an existing slot, replacing the previous one, or removes it. The menu is free text in Markdown (bold, italic, item lists and sub items); a menu returned by `GET /slots/menus` can be reused and edited before being sent. The menu can be set, changed or removed only before the slot starts (in the hut timezone); after that it stays as it was
 - **Authentication:** required
 - **Permissions:** employee, warden
 - **Request body:**
@@ -256,7 +304,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `menu`: required, Markdown string of at most 5000 characters with at least one non-space character (stored as sent, not trimmed), or `null` to remove the menu
 - **Responses:**
   - `200 OK`: returns the updated slot menu (`date`, `startTime`, `menu`)
-  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters
+  - `400 Bad Request`: missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters, or the slot has already started
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
   - `404 Not Found`: the slot does not exist
@@ -277,4 +325,46 @@ Base URL: `http://localhost:3000/api/v1`
   - `400 Bad Request`: `from` > `to`, or invalid `from`, `to` or `limit`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /slots/occupancy - Monitor the occupancy of the slots of a day
+
+- **Description:** returns every slot of the selected date with its booked and remaining seats, including slots that are full or no longer bookable
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Query parameters:**
+  - `date`: required date, formatted `YYYY-MM-DD`
+- **Responses:**
+  - `200 OK`: returns the slots of the day ordered by start time, or `[]` if there are none. Each slot includes `date`, `start_time`, `duration` in minutes, `total_seats`, `available_seats`, `bookedSeats` and `menu` (Markdown string or `null`)
+  - `400 Bad Request`: missing or invalid date
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions
+  - `500 Internal Server Error`: unexpected server error
+
+### GET /hikes/active - View the active hikes
+
+- **Description:** returns the hikes in progress of all hikers (departed and not completed yet), so the staff can monitor their expected return times. Overdue hikes are included and flagged
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Responses:**
+  - `200 OK`: returns the active hikes ordered by `expectedReturnAt` (earliest first, so overdue hikes come first), or `[]` if none. Each hike includes `id`, `hiker` (`id`, `fullname`, `mobileNumber`, `emergencyContact`, which is `null` if not provided), `destination`, `route`, `passagePoints` (in route order), `plannedDepartureAt`, `expectedReturnAt` and `overdue` (`true` if `expectedReturnAt` has passed)
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
+### POST /hikes/:hikeId/completion - Confirm the end of a hike
+
+- **Description:** marks a hike of the authenticated hiker as completed at the current time, so the hut knows no follow-up action is required. If the hike has not started yet (current time before `plannedDepartureAt`), it is marked as cancelled. A hike can be completed only once
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `hikeId`: required positive integer, hike identifier
+- **Request body:** none
+- **Responses:**
+  - `200 OK`: returns the updated hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). The hike is cancelled if `completedAt` is before `plannedDepartureAt`
+  - `400 Bad Request`: invalid `hikeId`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
+  - `404 Not Found`: the hike does not exist
+  - `409 Conflict`: the hike is already completed or cancelled
   - `500 Internal Server Error`: unexpected server error

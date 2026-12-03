@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiClient, ApiError } from '../../api/client';
 import { AuthContext, type User } from './AuthContext';
 
@@ -16,6 +16,9 @@ function toUser(data: SessionResponse): User {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  // Set by login, logout and password change: a startup check answered later is out of date
+  // (e.g. a 401 sent before the login) and must not replace the user they set.
+  const sessionChanged = useRef(false);
 
   // Load session on startup
   useEffect(() => {
@@ -24,13 +27,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async function loadSession() {
       try {
         const data: SessionResponse = await apiClient.get('/session/current');
-        if (!cancelled) setUser(toUser(data));
+        if (!cancelled && !sessionChanged.current) setUser(toUser(data));
       } catch (err) {
         // 401 simply means "not logged in"; anything else is a real problem
         if (!(err instanceof ApiError && err.status === 401)) {
           console.error('Could not load the session', err);
         }
-        if (!cancelled) setUser(null);
+        if (!cancelled && !sessionChanged.current) setUser(null);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -45,6 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Throws on failure (e.g. ApiError 401) so the login form can show the message
   const login = async (email: string, password: string) => {
     const data: SessionResponse = await apiClient.post('/session', { email, password });
+    sessionChanged.current = true;
     setUser(toUser(data));
   };
 
@@ -52,6 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await apiClient.delete('/session/current');
     } finally {
+      sessionChanged.current = true;
       setUser(null);
     }
   };
@@ -63,6 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       current_password: currentPassword,
       new_password: newPassword,
     });
+    sessionChanged.current = true;
     setUser(toUser(data));
   };
 
