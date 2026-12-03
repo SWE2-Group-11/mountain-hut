@@ -46,6 +46,7 @@ const accountLinks: AccountLink[] = canSeeMyBookings
   ? [
       { to: '/my-bookings', label: 'My bookings' },
       { to: '/register-hike', label: 'Register a hike' },
+            { to: '/my-hikes', label: 'My hikes' },
     ]
   : [];
 
