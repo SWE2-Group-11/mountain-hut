@@ -17,6 +17,7 @@ import { test as base, expect, type APIRequestContext, type Locator, type Page }
 //  +60 reserve-for-hiker
 //  +70 register-hike
 //  +80 auto-booking-after-login
+//  +90 view-meal-details
 //  +100 first-login
 //  +120 cancel-booking
 //  +140, +141 change-booking
