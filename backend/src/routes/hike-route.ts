@@ -1,5 +1,11 @@
 import express, { type Request, type Response } from "express";
-import { listActiveHikes, confirmHikeCompletion, listPopularHikes, registerHike } from "../controllers/hike-controller";
+import {
+    confirmHikeCompletion,
+    listActiveHikes,
+    listOwnHikes,
+    listPopularHikes,
+    registerHike
+} from "../controllers/hike-controller";
 import {
     GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
@@ -7,6 +13,7 @@ import {
     type ActiveHikeResponseDTO,
     type CompleteHikeResponseDTO,
     type HikeIdParamsDTO,
+    type HikeResponseDTO,
     type PopularHikeResponseDTO,
     type RegisterHikeResponseDTO
 } from "../models/dto/hike-dto";
@@ -14,6 +21,15 @@ import { requireRole } from "../services/auth-service";
 import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
 
 const router = express.Router();
+
+// List the hikes of the authenticated hiker, in any state, with their current state
+router.get(
+    "/",
+    requireRole("hiker"),
+    (req: Request, res: Response<HikeResponseDTO[]>) => {
+        res.json(listOwnHikes(req.user!.id));
+    }
+);
 
 // Register a planned hike for the authenticated user
 router.post(

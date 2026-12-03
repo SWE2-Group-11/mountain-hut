@@ -245,6 +245,22 @@ Base URL: `http://localhost:3000/api/v1`
   - `409 Conflict`: a target week already has reservations, so its schedule cannot be replaced; nothing was copied
   - `500 Internal Server Error`: unexpected server error
 
+### GET /hikes - Get the authenticated hiker's hikes
+
+- **Description:** returns all the hikes registered by the authenticated hiker, in any state, so the hiker can see them and choose which one to confirm. The state is computed at request time from the hike times
+- **Authentication:** required
+- **Permissions:** hiker
+- **Responses:**
+  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt` and `status`, one of:
+    - `registered`: not departed yet;
+    - `active`: departed and not confirmed yet;
+    - `overdue`: active, and the expected return time has passed;
+    - `completed`: confirmed after departure;
+    - `cancelled`: confirmed before departure
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
 ### POST /hikes - Register a hike
 
 - **Description:** registers a planned hike for the authenticated hiker before departure
