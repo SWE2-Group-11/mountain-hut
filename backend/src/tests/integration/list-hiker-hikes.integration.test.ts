@@ -1,7 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
-import { resetTestDatabase, dayFromToday, loginAs, MARIO, LAURA, EMPLOYEE, WARDEN, PASSWORD } from "../helpers";
+import { resetTestDatabase, loginAs, PASSWORD } from "../helpers";
+import { loginHikerWhoMustChangePassword, loginSeedRoles, type Agent } from "../hike-test-helpers";
 
 /*
  * List the authenticated hiker's hikes (story MH-20) - integration tests.
@@ -17,8 +18,6 @@ vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 const HIKES_URL = "/api/v1/hikes";
 const ACCOUNTS_URL = "/api/v1/accounts";
-const RESERVATIONS_URL = "/api/v1/reservations";
-const SESSION_URL = "/api/v1/session";
 
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -67,8 +66,6 @@ const MARIO_CANCELLED = {
     status: "cancelled",
 };
 
-const tomorrow = dayFromToday(1);
-
 const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
 
 /** An expected list item: the seed's fields, and the planned times in the UTC format. */
@@ -78,7 +75,6 @@ const withTimes = (hike: object) => ({
     expectedReturnAt: expect.stringMatching(TIMESTAMP),
 });
 
-type Agent = Awaited<ReturnType<typeof loginAs>>;
 type HikeBody = {
     id: number;
     plannedDepartureAt: string;
@@ -93,14 +89,9 @@ describe("GET /api/v1/hikes", () => {
     let employee: Agent;
     let warden: Agent;
 
-    // Each role logs in once: sessions live in memory and survive the reset before each test.
-    // The in-memory database starts empty, so it is seeded once here for the accounts to exist.
+    // Each role logs in once (see loginSeedRoles): sessions survive the reset before each test.
     beforeAll(async () => {
-        resetTestDatabase();
-        mario = await loginAs(MARIO);
-        laura = await loginAs(LAURA);
-        employee = await loginAs(EMPLOYEE);
-        warden = await loginAs(WARDEN);
+        ({ mario, laura, employee, warden } = await loginSeedRoles());
     });
 
     beforeEach(() => {
@@ -180,17 +171,7 @@ describe("GET /api/v1/hikes", () => {
 
         it("answers 403 to a hiker who must change the password", async () => {
             // The account is created by a staff booking in "registered" mode, after the reset that deletes it
-            const booking = await employee.post(RESERVATIONS_URL).send({
-                date: tomorrow,
-                slot: "13:00",
-                partySize: 2,
-                hiker: { mode: "registered", fullname: "Anna First", mobile_number: "+39 333 1112222", email: "anna.first@mountainhut.test" },
-            });
-            expect(booking.status).toBe(201);
-            const newHiker = request.agent(app);
-            const login = await newHiker.post(SESSION_URL).send({ email: "anna.first@mountainhut.test", password: booking.body.initialPassword });
-            expect(login.status).toBe(201);
-            expect(login.body.must_change_password).toBe(true);
+            const newHiker = await loginHikerWhoMustChangePassword(employee);
 
             // The hiker has no hikes: without the password-change guard the answer would be 200 with []
             const res = await newHiker.get(HIKES_URL);
