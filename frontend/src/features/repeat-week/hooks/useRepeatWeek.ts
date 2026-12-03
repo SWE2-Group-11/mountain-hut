@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { copyWeek, fetchWeekSlots, type RepeatWeekResult } from '../api/repeatWeekApi';
 import type { SlotConfiguration } from '../../slot-setup/types/slotSetup.types';
+import { formatLocalDate } from '../../slot-setup/utils/slotSetup.utils';
 import { weekOptions } from '../utils/weeks';
 
 // The server accepts up to 52 target weeks
@@ -28,7 +29,12 @@ export function useRepeatWeek() {
   // Only weeks after the current one can be filled
   const targetOptions = useMemo(() => weekOptions(today, 0, TARGET_WEEKS).slice(1), [today]);
 
+  // The weeks that can be chosen on the calendar (their Mondays), and today to mark it
+  const sourceMin = sourceOptions[0].start;
+  const sourceMax = sourceOptions[sourceOptions.length - 1].start;
+  const todayKey = formatLocalDate(today);
   const [sourceWeek, setSourceWeekState] = useState(() => weekOptions(today, 0, 0)[0].start);
+  const sourceWeekTag = sourceOptions.find((w) => w.start === sourceWeek)?.tag ?? '';
   const [targets, setTargets] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -126,9 +132,12 @@ export function useRepeatWeek() {
   };
 
   return {
-    sourceOptions,
     targetOptions,
+    todayKey,
+    sourceMin,
+    sourceMax,
     sourceWeek,
+    sourceWeekTag,
     sourceSlots,
     sourceLoading,
     sourceLoadFailed,

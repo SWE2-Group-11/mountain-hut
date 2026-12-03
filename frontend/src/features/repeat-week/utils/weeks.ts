@@ -54,3 +54,33 @@ export const weekOptions = (today: Date, before: number, after: number): WeekOpt
   }
   return options;
 };
+export interface CalendarWeek {
+  /** Monday of the week, YYYY-MM-DD */
+  start: string;
+  days: { date: string; day: number; inMonth: boolean }[];
+}
+
+/** The weeks (Monday to Sunday) that cover a month, one entry per row of a calendar. `month` is 0 to 11. */
+export const monthWeeks = (year: number, month: number): CalendarWeek[] => {
+  const last = new Date(year, month + 1, 0);
+  const weeks: CalendarWeek[] = [];
+  for (let monday = mondayOf(new Date(year, month, 1)); monday <= last; monday = addDays(monday, 7)) {
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(monday, i);
+      return { date: formatLocalDate(d), day: d.getDate(), inMonth: d.getMonth() === month };
+    });
+    weeks.push({ start: formatLocalDate(monday), days });
+  }
+  return weeks;
+};
+const weekdayDayMonth = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+const weekdayDayMonthYear = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+
+/** The first and the last day of a week in words: "Monday 30 Nov" and "Sunday 6 Dec 2026" */
+export const weekEnds = (start: string): { first: string; last: string } => ({
+  first: weekdayDayMonth.format(parseDate(start)).replace(',', ''),
+  last: weekdayDayMonthYear.format(addDays(parseDate(start), 6)).replace(',', ''),
+});
+/** The seven days (YYYY-MM-DD) of a week, from its Monday to its Sunday. */
+export const weekDates = (start: string): string[] =>
+  Array.from({ length: 7 }, (_, i) => formatLocalDate(addDays(parseDate(start), i)));
