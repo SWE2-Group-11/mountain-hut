@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock } from 'lucide-react';
 import type { Slot } from '../types/reservation.types';
+import { MealMenu } from '../../meal-menu/components/MealMenu';
 
 interface TimeSlotStepProps {
   selectedDate: Date | null;
@@ -19,6 +20,8 @@ export const TimeSlotStep: React.FC<TimeSlotStepProps> = ({
   error,
   onSelectTime,
 }) => {
+  const selectedSlot = slots.find((slot) => slot.start_time === selectedTime) ?? null;
+
   return (
     <div className="mb-8">
       <div className="flex items-center gap-3 mb-4">
@@ -70,6 +73,15 @@ export const TimeSlotStep: React.FC<TimeSlotStepProps> = ({
             );
           })}
         </div>
+      )}
+
+      {/* What the chosen meal offers */}
+      {selectedDate && !loading && !error && slots.length > 0 && (
+        selectedSlot ? (
+          <MealMenu menu={selectedSlot.menu} title={`Menu at ${selectedSlot.start_time}`} className="mt-4" />
+        ) : (
+          <p className="mt-3 text-xs text-[#7C8885]">Choose a time to see its menu.</p>
+        )
       )}
     </div>
   );

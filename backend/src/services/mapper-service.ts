@@ -14,8 +14,9 @@ import type { Assignment } from '../domain/booking-rules';
 import type { Reservation } from '../dao/booking-dao';
 import { minutesToTime, timeToMinutes } from './date-service';
 import type { RequirementInput } from '../dao/dietary-requirement-dao';
-import type { ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
+import type { HikeResponseDTO, ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
 import type { ActiveHike } from '../models/entities/active_hike';
+import { getHikeStatus } from '../domain/hike-rules';
 
 /**
  * Maps an operational AppError or a generic internal error into an ErrorDTO instance.
@@ -175,4 +176,15 @@ export const activeHikeToResponseDTO = (hike: ActiveHike): ActiveHikeResponseDTO
     plannedDepartureAt: hike.planned_departure_at,
     expectedReturnAt: hike.expected_return_at,
     overdue: hike.overdue,
+});
+
+/**
+ * Maps a Hike entity to a HikeResponseDTO, with its state at the given time.
+ * @param hike The Hike entity to map.
+ * @param now The time the state is computed at.
+ * @returns The corresponding HikeResponseDTO.
+ */
+export const hikeWithStatusToResponseDTO = (hike: Hike, now: Date): HikeResponseDTO => ({
+    ...hikeToResponseDTO(hike),
+    status: getHikeStatus(hike, now),
 });
