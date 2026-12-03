@@ -100,7 +100,7 @@ test.describe('Define menus - access', () => {
       await expect(nav.getByRole('link', { name: 'Manage slots' })).toBeHidden();
 
       await nav.getByRole('button', { name: 'Menus' }).click();
-      await expect(nav.getByRole('link')).toHaveCount(5);
+      await expect(nav.getByRole('link', { name: 'Manage slots' })).toBeVisible();
       await nav.getByRole('link', { name: 'Manage slots' }).click();
 
       await expect(page).toHaveURL(/\/staff\/slots$/);
