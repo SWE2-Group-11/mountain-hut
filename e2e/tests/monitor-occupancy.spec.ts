@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { EMPLOYEE, book, createSlot, dayFromToday, expect, loginAs, test } from './helpers';
+import { expectOnlyStaffCanOpen, figure } from './helpers/staff-pages';
 
 // User story MH-12 - Monitor occupancy.
 // An employee sees, for every slot of a day, how many seats are booked and how many are left,
@@ -22,10 +23,6 @@ const openOccupancy = async (page: Page, day: string) => {
 
 /** The card of a slot, named after its time range. */
 const slotCard = (page: Page, range: string) => page.getByRole('listitem', { name: `Slot ${range}` });
-
-/** The value shown under a label ("Booked", "Remaining", "Capacity") in a slot card. */
-const figure = (card: Locator, label: string) =>
-  card.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
 
 const expectSeats = async (card: Locator, booked: string, remaining: string, capacity: string) => {
   await expect(figure(card, 'Booked')).toHaveText(booked);
@@ -118,21 +115,6 @@ test.describe('Monitor occupancy', () => {
 test.describe('Monitor occupancy - who can open the page', () => {
   test('only staff can open Occupancy: a visitor is sent to sign in, a hiker back to the home page', async ({ page, newHiker }) => {
     // Why: the occupancy of the hut is for the staff only.
-    // A visitor who is not logged in
-    await page.goto('/staff/occupancy');
-    await expect(page).toHaveURL(/\/login$/);
-
-    // A hiker has no link to the page
-    const hiker = await newHiker();
-    await loginAs(page, hiker.email);
-    await page.goto('/');
-    await expect(page.getByRole('banner').getByRole('button', { name: 'Account menu' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Occupancy' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Staff workspace' })).toHaveCount(0);
-
-    // ...and is sent back to the home page when typing its address
-    await page.goto('/staff/occupancy');
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { name: 'Occupancy', level: 1 })).toHaveCount(0);
+    await expectOnlyStaffCanOpen(page, newHiker, { path: '/staff/occupancy', title: 'Occupancy' });
   });
 });

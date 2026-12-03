@@ -1,5 +1,6 @@
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { API, EMPLOYEE, expect, loginAs, test } from './helpers';
+import { expectOnlyStaffCanOpen, figure } from './helpers/staff-pages';
 
 // User story MH-21 - View active hikes.
 // An employee sees every hiker who is out on a hike, with destination, route, passage points and the time
@@ -42,10 +43,6 @@ const activeHike = async (staff: APIRequestContext, id: number): Promise<ActiveH
 
 /** The card of a hike, named after its hiker. */
 const hikeCard = (page: Page, fullname: string) => page.getByRole('listitem', { name: `Hike of ${fullname}` });
-
-/** The value shown under a label ("Left at", "Expected back") in a hike card. */
-const figure = (card: Locator, label: string) =>
-  card.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
 
 test.describe('View active hikes', () => {
   test('an employee opens Active hikes from the staff menu and sees the hikers out, the overdue one first, with its itinerary, times and contacts', async ({ page, newApi }) => {
@@ -95,21 +92,6 @@ test.describe('View active hikes', () => {
 test.describe('View active hikes - who can open the page', () => {
   test('only staff can open Active hikes: a visitor is sent to sign in, a hiker back to the home page', async ({ page, newHiker }) => {
     // The hikers' itineraries and contacts are for the staff only.
-    // A visitor who is not logged in
-    await page.goto('/staff/hikes');
-    await expect(page).toHaveURL(/\/login$/);
-
-    // A hiker has no link to the page
-    const hiker = await newHiker();
-    await loginAs(page, hiker.email);
-    await page.goto('/');
-    await expect(page.getByRole('banner').getByRole('button', { name: 'Account menu' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Active hikes' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Staff workspace' })).toHaveCount(0);
-
-    // ...and is sent back to the home page when typing its address
-    await page.goto('/staff/hikes');
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { name: 'Active hikes', level: 1 })).toHaveCount(0);
+    await expectOnlyStaffCanOpen(page, newHiker, { path: '/staff/hikes', title: 'Active hikes' });
   });
 });
