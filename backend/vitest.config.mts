@@ -8,10 +8,23 @@ const testEnv = parseEnv(readFileSync(new URL('./src/tests/fixtures/test.env', i
 export default defineConfig({
   test: {
     pool: 'forks',
-    fileParallelism: false,
-    maxWorkers: 1,
     env: { ...testEnv, DB_PATH: ':memory:' },
     setupFiles: ['./src/tests/setup.ts'],
     passWithNoTests: true,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: [
+        'src/index.ts',
+        'src/app.ts',
+        `src/config/**`,
+        'src/database/seed/**',
+        'src/tests/**',
+        `src/models/dto/**`,
+        `src/models/entities/**`,
+        `src/models/errors/**`,
+        `src/notifications/*template*`
+      ],
+    },
   },
 })

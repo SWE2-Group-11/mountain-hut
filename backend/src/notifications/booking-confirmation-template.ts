@@ -13,6 +13,7 @@ export interface BookingConfirmationData {
     slot: string;
     partySize: number;
     requirements: { allergies: boolean; description: string }[]; // may be empty
+    menu?: string | null;       // the menu of the meal in Markdown, if the hut has published one
 }
 
 /**
@@ -40,6 +41,56 @@ const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const SERIF = "Georgia,'Times New Roman',serif";
 
 const NO_REQUIREMENTS = "No party requirements.";
+const NO_MENU = "The hut has not published a menu for this meal yet.";
+
+type MenuLine = { indent: number; bullet: boolean; heading: boolean; text: string };
+
+/**
+ * Reads the Markdown menu line by line. Emails cannot show Markdown, so the marks are dropped here:
+ * headings and bullets are kept as line types, bold and italic marks are removed (bold is added back in HTML).
+ */
+const parseMenu = (menu: string): MenuLine[] =>
+    menu
+        .split(/\r?\n/)
+        .filter((line) => line.trim() !== "")
+        .map((line) => {
+            const indent = Math.floor((line.length - line.trimStart().length) / 2);
+            const trimmed = line.trim();
+            const heading = /^#{1,6}\s+/.test(trimmed);
+            const bullet = /^[-*+]\s+/.test(trimmed);
+            const text = trimmed.replace(/^(#{1,6}|[-*+])\s+/, "");
+            return { indent, bullet, heading, text };
+        });
+
+const plainMenuText = (text: string): string => text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/(^|[^*])\*([^*]+)\*/g, "$1$2");
+
+/** Escapes first, then turns **bold** and *italic* into tags: the tags are the only HTML in the line. */
+const inlineMenuHtml = (text: string): string =>
+    escapeHtml(text)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
+
+/** The menu of the booked meal, formatted for an email (same wording as the website). */
+const menuHtml = (menu: string | null | undefined): string => {
+    const lines = menu?.trim() ? parseMenu(menu) : [];
+    if (lines.length === 0) {
+        return `<p style="margin:0;font-family:${SANS};font-size:15px;line-height:22px;color:${MUTED};">${NO_MENU}</p>`;
+    }
+    const rows = lines
+        .map((l) => {
+            const pad = 16 + l.indent * 18;
+            const content = l.heading ? `<strong>${inlineMenuHtml(l.text)}</strong>` : inlineMenuHtml(l.text);
+            return `<div style="padding:0 0 4px ${pad}px;font-family:${SANS};font-size:15px;line-height:22px;color:${INK};">${l.bullet ? "&bull; " : ""}${content}</div>`;
+        })
+        .join("");
+    return `<div style="background-color:${CREAM};border:1px solid ${BORDER};border-radius:12px;padding:14px 12px 10px 0;">${rows}</div>`;
+};
+
+const menuText = (menu: string | null | undefined): string => {
+    const lines = menu?.trim() ? parseMenu(menu) : [];
+    if (lines.length === 0) return NO_MENU;
+    return lines.map((l) => `${"  ".repeat(l.indent)}${l.bullet ? "- " : ""}${plainMenuText(l.text)}`).join("\n");
+};
 
 /** "1 person", "7 people". */
 const formatParty = (size: number): string => `${size} ${size === 1 ? "person" : "people"}`;
@@ -124,6 +175,12 @@ ${requirementsHtml(data.requirements)}
 </td>
 </tr>
 <tr>
+<td style="padding:24px 28px 8px 28px;">
+<h2 style="margin:0 0 12px 0;font-family:${SERIF};font-size:18px;line-height:24px;color:${INK};">Menu at ${escapeHtml(data.slot.split("–")[0])}</h2>
+${menuHtml(data.menu)}
+</td>
+</tr>
+<tr>
 <td style="padding:24px 28px 32px 28px;">
 
 </td>
@@ -156,6 +213,9 @@ ${requirementsHtml(data.requirements)}
         "",
         "Party requirements:",
         requirementsText,
+        "",
+        `Menu at ${data.slot.split("–")[0]}:`,
+        menuText(data.menu),
         "",
         "This is an automatic message, please do not reply to it.",
     ].join("\n");
