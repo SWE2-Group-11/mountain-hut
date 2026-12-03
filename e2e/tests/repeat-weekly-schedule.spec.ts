@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { API, EMPLOYEE, WARDEN, book, bookingsOf, expect, loginAs, test } from './helpers';
 
 // User story MH-09 - Repeat a weekly schedule.
@@ -65,7 +65,24 @@ async function configurations(request: APIRequestContext, week: string) {
   return await response.json() as (SlotInput & { totalSeats: number })[];
 }
 
-const sourcePicker = (page: Page) => page.getByRole('combobox', { name: 'Week to copy' });
+const sourceCalendar = (page: Page) => page.getByRole('group', { name: 'Week to copy' });
+
+/** Shows the month of a week on the calendar with its month buttons, and returns the row of that week. */
+async function showWeek(calendar: Locator, week: string) {
+  const wanted = week.slice(0, 7); // a week is listed in the month of its Monday
+  for (let step = 0; step < 60; step++) {
+    const shown = (await calendar.getAttribute('data-month'))!;
+    if (shown === wanted) break;
+    await calendar.getByRole('button', { name: shown < wanted ? 'Next month' : 'Previous month' }).click();
+  }
+  return calendar.locator(`[data-week="${week}"]`);
+}
+
+/** Clicks a week on the calendar: the whole week is the source. */
+async function pickWeek(calendar: Locator, week: string) {
+  await (await showWeek(calendar, week)).click();
+}
+
 const targetWeek = (page: Page, week: string) => page.locator(`#target-${week}`);
 const copyButton = (page: Page) => page.getByRole('button', { name: /^Copy to \d+ weeks?$/ });
 const confirmation = (page: Page) => page.getByRole('alertdialog', { name: 'Before you copy' });
@@ -86,14 +103,24 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
     await expect(page).toHaveURL(/\/staff\/slots\/repeat$/);
     await expect(page.getByRole('heading', { name: 'Repeat a week' })).toBeVisible();
 
-    await sourcePicker(page).selectOption(week(-4));
+    // The calendar opens on the current week and goes from four weeks ago to 26 weeks ahead
+    const source = sourceCalendar(page);
+    await expect(source.locator(`[data-week="${week(0)}"]`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(source).toHaveAttribute('data-min', week(-4));
+    await expect(source).toHaveAttribute('data-max', week(26));
+
+    await pickWeek(source, week(-4));
     await expect(page.getByText('This week has no slots', { exact: false })).toBeVisible();
     await targetWeek(page, week(1)).check();
     await expect(copyButton(page)).toBeDisabled();
 
     const targets = page.getByRole('group', { name: 'Weeks that will get the schedule' });
     const nextWeek = week(1);
-    await sourcePicker(page).selectOption(nextWeek);
+    await pickWeek(source, nextWeek);
+
+    // A click chooses one whole week
+    await expect(source.locator(`[data-week="${nextWeek}"]`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(source.locator('[data-week][aria-pressed="true"]')).toHaveCount(1);
 
     await expect(targetWeek(page, week(0))).toHaveCount(0);
     await expect(targetWeek(page, nextWeek)).toBeDisabled();
@@ -102,7 +129,7 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
     for (const offset of [2, 3, 4, 5]) {
       await expect(targetWeek(page, week(offset))).toBeChecked();
     }
-    await sourcePicker(page).selectOption(week(2));
+    await pickWeek(source, week(2));
     await expect(targetWeek(page, week(2))).not.toBeChecked();
     await expect(targetWeek(page, week(2))).toBeDisabled();
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
@@ -140,7 +167,7 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
       expect.objectContaining({ id: booking.id, date: source, slot: mondaySlot.startTime }),
     ]));
 
-    await sourcePicker(page).selectOption(source);
+    await pickWeek(sourceCalendar(page), source);
     await expect(page.getByText('2 slots on 2 days will be copied', { exact: false })).toBeVisible();
     await expect(page.getByText('11:30 - 13:00', { exact: true })).toBeVisible();
     await expect(page.getByText('19:00 - 21:00', { exact: true })).toBeVisible();
@@ -195,7 +222,7 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
     const hiker = await newHiker();
     const booking = await book(hiker.api, bookedSlot.date, bookedSlot.startTime, 2);
 
-    await sourcePicker(page).selectOption(source);
+    await pickWeek(sourceCalendar(page), source);
     await expect(page.getByText('12:15 - 13:45', { exact: true })).toBeVisible();
     await targetWeek(page, unbookedTarget).check();
     await targetWeek(page, bookedTarget).check();

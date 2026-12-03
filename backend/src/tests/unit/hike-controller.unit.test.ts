@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listPopularHikes, registerHike } from "../../controllers/hike-controller";
-import { getHikesByHiker, getPopularHikes, saveHike } from "../../dao/hike-dao";
+import { confirmHikeCompletion, listPopularHikes, registerHike } from "../../controllers/hike-controller";
+import { completeHike, getHikeById, getHikesByHiker, getPopularHikes, saveHike } from "../../dao/hike-dao";
 import { inTransaction } from "../../database/database";
 import { type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
 import { Hike } from "../../models/entities/hike";
 import { PopularHike } from "../../models/entities/popular_hike";
 import { BadRequestError } from "../../models/errors/badrequest-error";
 import { ConflictError } from "../../models/errors/conflict-error";
+import { ForbiddenError } from "../../models/errors/forbidden-error";
+import { NotFoundError } from "../../models/errors/notfound-error";
 
 // Isolate persistence; keep real response mapping
-vi.mock("../../dao/hike-dao", () => ({ saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn() }));
+vi.mock("../../dao/hike-dao", () => ({
+    saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn(), getHikeById: vi.fn(), completeHike: vi.fn(),
+}));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 
 const NOW = "2030-06-15T08:00:00Z";
@@ -130,5 +134,85 @@ describe("GET /hikes/popular — listPopularHikes controller", () => {
             { id: 2, destination: "Colle delle Traversette", route: "via the Po springs", passagePoints: ["Pian del Re", "Fiorenza lake"] },
             { id: 1, destination: "Viso Mozzo", route: "via the Chiaretto lake", passagePoints: [] },
         ]);
+    });
+});
+
+describe("POST /hikes/:hikeId/completion — confirmHikeCompletion controller", () => {
+    const HIKE_ID = 12;
+    const OTHER_HIKER_ID = 8;
+    const DEPARTURE = "2030-06-15T09:00:00Z";
+    const RETURN = "2030-06-15T15:00:00Z";
+
+    // A new object per test: the controller writes completed_at on the hike it reads
+    const makeHike = (hikerId: number = HIKER_ID, completedAt: string | null = null) =>
+        new Hike(HIKE_ID, hikerId, "Viso Mozzo", "via the Chiaretto lake", ["Pian del Re", "Chiaretto lake"],
+            DEPARTURE, RETURN, completedAt);
+
+    beforeEach(() => {
+        // The hike is active: after its departure, before its expected return
+        vi.setSystemTime(new Date("2030-06-15T10:30:45.678Z"));
+    });
+
+    it("throws NotFoundError when the hike does not exist", () => {
+        vi.mocked(getHikeById).mockReturnValue(undefined);
+
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(NotFoundError);
+    });
+
+    it("throws ForbiddenError when the hike belongs to another hiker", () => {
+        vi.mocked(getHikeById).mockReturnValue(makeHike(OTHER_HIKER_ID));
+
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(ForbiddenError);
+    });
+
+    it.each([
+        ["completed", "2030-06-15T10:00:00Z"],
+        ["cancelled", "2030-06-15T08:30:00Z"],
+    ])("throws ConflictError when the hike is already %s (completed at %s)", (_state, completedAt) => {
+        vi.mocked(getHikeById).mockReturnValue(makeHike(HIKER_ID, completedAt));
+
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(ConflictError);
+    });
+
+    it("completes the hiker's own open hike at the current time, without milliseconds", () => {
+        vi.mocked(getHikeById).mockReturnValue(makeHike());
+        vi.mocked(completeHike).mockReturnValue(true);
+
+        expect(confirmHikeCompletion(HIKER_ID, HIKE_ID)).toStrictEqual({
+            id: HIKE_ID,
+            destination: "Viso Mozzo",
+            route: "via the Chiaretto lake",
+            passagePoints: ["Pian del Re", "Chiaretto lake"],
+            plannedDepartureAt: DEPARTURE,
+            expectedReturnAt: RETURN,
+            completedAt: "2030-06-15T10:30:45Z",
+        });
+    });
+
+    it("cancels a hike that has not started yet: completedAt is the current time, before the departure", () => {
+        vi.setSystemTime(new Date("2030-06-15T08:15:30.250Z"));
+        vi.mocked(getHikeById).mockReturnValue(makeHike());
+        vi.mocked(completeHike).mockReturnValue(true);
+
+        const result = confirmHikeCompletion(HIKER_ID, HIKE_ID);
+
+        expect(result).toStrictEqual({
+            id: HIKE_ID,
+            destination: "Viso Mozzo",
+            route: "via the Chiaretto lake",
+            passagePoints: ["Pian del Re", "Chiaretto lake"],
+            plannedDepartureAt: DEPARTURE,
+            expectedReturnAt: RETURN,
+            completedAt: "2030-06-15T08:15:30Z",
+        });
+        // Cancelled, as database.md defines it: completed_at < planned_departure_at
+        expect(Date.parse(result.completedAt!)).toBeLessThan(Date.parse(result.plannedDepartureAt));
+    });
+
+    it("throws ConflictError when the hike can no longer be completed", () => {
+        vi.mocked(getHikeById).mockReturnValue(makeHike());
+        vi.mocked(completeHike).mockReturnValue(false);
+
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(ConflictError);
     });
 });

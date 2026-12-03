@@ -5,6 +5,7 @@ import { inTransaction } from "../../database/database";
 import { SlotMenuDTO } from "../../models/dto/slot-menu-dto";
 import { Slot } from "../../models/entities/slot";
 import { NotFoundError } from "../../models/errors/notfound-error";
+import { BadRequestError } from "../../models/errors/badrequest-error";
 
 vi.mock("../../dao/slot-dao", () => ({ getSlot: vi.fn(), updateSlotMenu: vi.fn(), getPreviousMenus: vi.fn() }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
@@ -37,5 +38,11 @@ describe("PUT /slots/menu — defineMenu controller", () => {
         vi.mocked(getSlot).mockReturnValue(null);
 
         expect(() => defineMenu({ date: DAY, startTime: "07:00", menu: markdownMenu })).toThrow(NotFoundError);
+    });
+    
+    it("throws BadRequestError when the slot has already started", () => {
+        vi.setSystemTime(new Date("2030-06-15T17:00:00Z"));   // 19:00 in Rome: the slot starts now
+
+        expect(() => defineMenu({ date: DAY, startTime: START_TIME, menu: markdownMenu })).toThrow(BadRequestError);
     });
 });
