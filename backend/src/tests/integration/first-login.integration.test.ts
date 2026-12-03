@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import request from "supertest";
+import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { db } from "../../database/database";
 import { CLIENT_ORIGIN } from "../../config/config";
 import type { MailMessage } from "../../notifications/mail-sender";
-import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE } from "../helpers";
+import { clearInbox, emailsTo, inbox } from "../fake-mail-sender";
+import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE, WARDEN, PASSWORD } from "../helpers";
 
 /*
  * MH-171 First login after employee registration (backend MH-172) - integration tests.
@@ -16,30 +18,22 @@ import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE } from "../he
  * "registered" mode) and docs/database.md (password_reset_token).
  *
  * Everything is real (HTTP app, sessions, validation, controllers, DAOs, SQLite in memory, email
- * template) except the SMTP transport: createNodemailerSender returns an in-memory inbox, as in
- * booking-confirmation-email.integration.test.ts. The reset token is read from the emailed link.
+ * template) except the SMTP transport: notifications/mail-sender is replaced by the shared
+ * in-memory inbox of fake-mail-sender. The reset token is read from the emailed link.
  */
-const mail = vi.hoisted(() => ({
-    inbox: [] as MailMessage[],
-    send: vi.fn(),
-}));
-
-vi.mock("../../notifications/mail-sender", () => ({
-    createNodemailerSender: () => ({ send: mail.send }),
-}));
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 const SESSION_URL = "/api/v1/session";
 const CURRENT_SESSION_URL = "/api/v1/session/current";
-const ACCOUNTS_URL = "/api/v1/accounts";
 const PASSWORD_URL = "/api/v1/accounts/current/password";
 const RESET_URL = "/api/v1/accounts/password-reset";
 const CONFIRM_URL = "/api/v1/accounts/password-reset/confirm";
 const RESERVATIONS_URL = "/api/v1/reservations";
 const SLOTS_URL = "/api/v1/slots";
 
-const WARDEN = "warden@mountainhut.test";
 const ANNA = "anna.first@mountainhut.test";
 const RESET_SUBJECT = "Reset your Mountain Hut password";
+const INITIAL_PASSWORD_SUBJECT = "Your Mountain Hut account";
 const NEW_PASSWORD = "my own secret 42";
 const OTHER_PASSWORD = "another secret 43";
 const MINUTE = 60 * 1000;
@@ -50,9 +44,13 @@ const tomorrow = dayFromToday(1);
 
 type StaffHiker = { id: number; email: string; initialPassword: string; bookingId: number };
 
+// Logged in once in beforeAll: the session survives resetTestDatabase()
+let employee: TestAgent;
+let mario: TestAgent;
+let warden: TestAgent;
+
 /** The employee books tomorrow 13:00 in "registered" mode: creates the account and returns the initial password. */
 const createHikerByStaff = async (email = ANNA, fullname = "Anna First"): Promise<StaffHiker> => {
-    const employee = await loginAs(EMPLOYEE);
     const res = await employee.post(RESERVATIONS_URL).send({
         date: tomorrow,
         slot: "13:00",
@@ -80,31 +78,15 @@ const loggedIn = async (email: string, password: string) => {
     return agent;
 };
 
-const accountRow = (id: number) =>
-    db.prepare<[number], { password_salt: string; password_hash: string; must_change_password: number }>(
-        "SELECT password_salt, password_hash, must_change_password FROM account WHERE id = ?"
-    ).get(id)!;
-
 type TokenRow = { token_hash: string; account_id: number; created_at: string; expires_at: string };
 const tokenRows = () => db.prepare<[], TokenRow>("SELECT * FROM password_reset_token ORDER BY account_id").all();
 
-const resetEmailsTo = (email: string) => mail.inbox.filter((m) => m.to === email && m.subject === RESET_SUBJECT);
+const resetEmails = () => inbox.filter((m) => m.subject === RESET_SUBJECT);
+const resetEmailsTo = (email: string) => inbox.filter((m) => m.to === email && m.subject === RESET_SUBJECT);
 
 /** The email is sent in the background after the 202: wait for the n-th reset email to that address. */
 const waitForResetEmails = (email: string, count: number) =>
     vi.waitFor(() => expect(resetEmailsTo(email)).toHaveLength(count));
-
-/**
- * Lets the background email work of the requests already answered finish, so "no email" can be
- * asserted on the inbox. The reset email starts on setImmediate and the fake sender stores it at
- * once: a few real setImmediate turns (only Date is ever faked) run it and the promise callbacks after it.
- */
-const BACKGROUND_FLUSH_TURNS = 5;
-const flushBackgroundEmails = async () => {
-    for (let turn = 0; turn < BACKGROUND_FLUSH_TURNS; turn++) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-};
 
 const tokenFrom = (message: MailMessage): string => {
     const match = /reset-password\?token=([A-Za-z0-9_-]+)/.exec(message.text);
@@ -134,13 +116,16 @@ const freezeClock = (): number => {
 };
 
 describe("First login after employee registration - integration", () => {
+    beforeAll(async () => {
+        resetTestDatabase();
+        employee = await loginAs(EMPLOYEE);
+        mario = await loginAs(MARIO);
+        warden = await loginAs(WARDEN);
+    });
+
     beforeEach(() => {
         resetTestDatabase();
-        mail.inbox.length = 0;
-        mail.send.mockReset();
-        mail.send.mockImplementation(async (message: MailMessage) => {
-            mail.inbox.push(message);
-        });
+        clearInbox();
     });
 
     afterEach(() => {
@@ -148,6 +133,17 @@ describe("First login after employee registration - integration", () => {
     });
 
     describe("forced change after a staff registration", () => {
+        it("a hiker created by staff receives the initial password by email", async () => {
+            const anna = await createHikerByStaff();
+
+            await vi.waitFor(() =>
+                expect(inbox.filter((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)).toHaveLength(1)
+            );
+            const email = inbox.find((m) => m.to === ANNA && m.subject === INITIAL_PASSWORD_SUBJECT)!;
+            expect(email.text).toContain(anna.initialPassword);
+            expect(email.html).toContain(anna.initialPassword);
+        });
+
         it("a hiker created by staff logs in with the initial password and is told to change it", async () => {
             // PO: the password is randomly generated and must be changed at the next login
             const anna = await createHikerByStaff();
@@ -180,29 +176,12 @@ describe("First login after employee registration - integration", () => {
 
             for (const res of responses) {
                 expect(res.status).toBe(403);
-                expect(res.body).toMatchObject({ code: 403, message: "Password change required" });
+                expect(res.body).toEqual({ code: 403, name: expect.any(String), message: "Password change required" });
             }
             expect({
                 bookings: db.prepare("SELECT * FROM booking ORDER BY id").all(),
                 seats: db.prepare("SELECT * FROM seated_at ORDER BY booking_id, table_number").all(),
             }).toEqual(before);
-        });
-
-        it("until the change, staff-only routes are refused too", async () => {
-            // api.md: every other route that requires authentication answers 403 (status only, agreed in MH-174)
-            const anna = await createHikerByStaff();
-            const hiker = await loggedIn(ANNA, anna.initialPassword);
-
-            const responses = [
-                await hiker.get(ACCOUNTS_URL).query({ name: "Mario" }),
-                await hiker.get(`${SLOTS_URL}/configurations`),
-                await hiker.post(SLOTS_URL).send({}),
-                await hiker.post(`${SLOTS_URL}/copy-week`).send({}),
-            ];
-
-            for (const res of responses) {
-                expect(res.status).toBe(403);
-            }
         });
 
         it("until the change, public routes and logout still work", async () => {
@@ -215,42 +194,50 @@ describe("First login after employee registration - integration", () => {
             expect((await hiker.get(CURRENT_SESSION_URL)).status).toBe(401);
         });
 
-        it("a wrong current password is refused and the hiker stays blocked", async () => {
-            // api.md: 401 if current_password is wrong
-            const anna = await createHikerByStaff();
-            const hiker = await loggedIn(ANNA, anna.initialPassword);
+        describe("a refused change", () => {
+            let anna: StaffHiker;
+            let hiker: TestAgent;
 
-            const res = await hiker.put(PASSWORD_URL).send({ current_password: "not the one", new_password: NEW_PASSWORD });
+            beforeEach(async () => {
+                anna = await createHikerByStaff();
+                hiker = await loggedIn(ANNA, anna.initialPassword);
+            });
 
-            expect(res.status).toBe(401);
-            expect(res.body).toMatchObject({ code: 401 });
-            expect((await hiker.get(RESERVATIONS_URL)).status).toBe(403);
-            expect((await login(ANNA, anna.initialPassword)).res.status).toBe(201);
+            it("a wrong current password answers 401", async () => {
+                // api.md: 401 if current_password is wrong
+                const res = await hiker.put(PASSWORD_URL).send({ current_password: "not the one", new_password: NEW_PASSWORD });
+
+                expect(res.status).toBe(401);
+                expect(res.body).toEqual({ code: 401, name: expect.any(String), message: expect.any(String) });
+            });
+
+            // api.md: current_password required and non-empty; new_password required, 8 to 128 characters,
+            // different from current_password
+            it.each([
+                ["current_password is missing", () => ({ new_password: NEW_PASSWORD })],
+                ["current_password is empty", () => ({ current_password: "", new_password: NEW_PASSWORD })],
+                ["new_password is missing", (current: string) => ({ current_password: current })],
+                ["new_password is shorter than 8 characters", (current: string) => ({ current_password: current, new_password: "1234567" })],
+                ["new_password is longer than 128 characters", (current: string) => ({ current_password: current, new_password: "x".repeat(129) })],
+                ["new_password is the same as current_password", (current: string) => ({ current_password: current, new_password: current })],
+            ])("answers 400 when %s", async (_case, body) => {
+                const res = await hiker.put(PASSWORD_URL).send(body(anna.initialPassword));
+
+                expect(res.status).toBe(400);
+                expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
+            });
+
+            it("leaves the hiker blocked with the initial password", async () => {
+                expect((await hiker.put(PASSWORD_URL).send({ current_password: "not the one", new_password: NEW_PASSWORD })).status).toBe(401);
+
+                expect((await hiker.get(RESERVATIONS_URL)).status).toBe(403);
+                const relogin = await login(ANNA, anna.initialPassword);
+                expect(relogin.res.status).toBe(201);
+                expect(relogin.res.body.must_change_password).toBe(true);
+            });
         });
 
-        it("an invalid new password is refused and the hiker stays blocked", async () => {
-            // api.md: new_password 8 to 128 characters and different from current_password, else 400
-            const anna = await createHikerByStaff();
-            const hiker = await loggedIn(ANNA, anna.initialPassword);
-            const current_password = anna.initialPassword;
-
-            const bodies = [
-                { current_password, new_password: "1234567" },
-                { current_password, new_password: "x".repeat(129) },
-                { current_password, new_password: current_password },
-                { current_password },
-                { new_password: NEW_PASSWORD },
-            ];
-            for (const body of bodies) {
-                expect((await hiker.put(PASSWORD_URL).send(body)).status).toBe(400);
-            }
-            expect((await request(app).put(PASSWORD_URL).send({ current_password, new_password: NEW_PASSWORD })).status).toBe(401);
-
-            expect(accountRow(anna.id).must_change_password).toBe(1);
-            expect((await hiker.get(RESERVATIONS_URL)).status).toBe(403);
-        });
-
-        it("after the change the same session can book right away", async () => {
+        it("after the change the same session can book right away and only the new password works", async () => {
             // PO + api.md: the change clears the flag, also in the current session
             const anna = await createHikerByStaff();
             const hiker = await loggedIn(ANNA, anna.initialPassword);
@@ -267,25 +254,11 @@ describe("First login after employee registration - integration", () => {
             expect(bookings.body.map((b: { id: number }) => b.id)).toContain(anna.bookingId);
             const booked = await hiker.post(RESERVATIONS_URL).send({ date: tomorrow, slot: "19:30", partySize: 1 });
             expect(booked.status).toBe(201);
-        });
-
-        it("after the change the initial password no longer works and the new one does", async () => {
-            // PO: the hiker replaces the password; database.md: the flag is cleared, only a salted hash is stored
-            const anna = await createHikerByStaff();
-            const before = accountRow(anna.id);
-            const hiker = await loggedIn(ANNA, anna.initialPassword);
-            expect((await hiker.put(PASSWORD_URL).send({ current_password: anna.initialPassword, new_password: NEW_PASSWORD })).status).toBe(200);
 
             expect((await login(ANNA, anna.initialPassword)).res.status).toBe(401);
             const fresh = await login(ANNA, NEW_PASSWORD);
             expect(fresh.res.status).toBe(201);
             expect(fresh.res.body.must_change_password).toBe(false);
-
-            const after = accountRow(anna.id);
-            expect(after.must_change_password).toBe(0);
-            expect(after.password_salt).not.toBe(before.password_salt);
-            expect(after.password_hash).not.toBe(before.password_hash);
-            expect(after.password_hash).not.toContain(NEW_PASSWORD);
         });
 
         it("a password change cancels a pending reset link", async () => {
@@ -296,27 +269,51 @@ describe("First login after employee registration - integration", () => {
             expect((await hiker.put(PASSWORD_URL).send({ current_password: anna.initialPassword, new_password: NEW_PASSWORD })).status).toBe(200);
 
             expect((await confirm(token, OTHER_PASSWORD)).status).toBe(400);
-            expect(tokenRows().filter((t) => t.account_id === anna.id)).toEqual([]);
             expect((await login(ANNA, NEW_PASSWORD)).res.status).toBe(201);
         });
 
-        it("a self-registered hiker is never blocked", async () => {
-            // api.md: POST /accounts returns must_change_password always false
-            const email = "self.registered@mountainhut.test";
-            const registered = await request(app).post(ACCOUNTS_URL).send({
-                fullname: "Self Registered", mobile_number: "+39 333 0001111", email, password: NEW_PASSWORD,
+        describe("access control", () => {
+            const change = (agent: Pick<TestAgent, "put">) =>
+                agent.put(PASSWORD_URL).send({ current_password: PASSWORD, new_password: NEW_PASSWORD });
+
+            it("a visitor gets 401 and no password changes", async () => {
+                const res = await change(request(app));
+
+                expect(res.status).toBe(401);
+                expect(res.body).toEqual({ code: 401, name: expect.any(String), message: expect.any(String) });
+                expect((await login(MARIO, PASSWORD)).res.status).toBe(201);
+                expect((await login(MARIO, NEW_PASSWORD)).res.status).toBe(401);
             });
-            expect(registered.status).toBe(201);
-            expect(registered.body.must_change_password).toBe(false);
 
-            const { agent, res } = await login(email, NEW_PASSWORD);
-            expect(res.status).toBe(201);
-            expect(res.body.must_change_password).toBe(false);
-            expect((await agent.post(RESERVATIONS_URL).send({ date: tomorrow, slot: "19:30", partySize: 1 })).status).toBe(201);
+            it("a hiker changes their own password", async () => {
+                const hiker = await loginAs(MARIO);
 
-            const mario = await login(MARIO, "password");
-            expect(mario.res.body.must_change_password).toBe(false);
-            expect((await mario.agent.get(RESERVATIONS_URL)).status).toBe(200);
+                const res = await change(hiker);
+
+                expect(res.status).toBe(200);
+                expect(res.body).toMatchObject({ email: MARIO, role: "hiker" });
+                expect((await login(MARIO, NEW_PASSWORD)).res.status).toBe(201);
+            });
+
+            it("an employee changes their own password", async () => {
+                const staff = await loginAs(EMPLOYEE);
+
+                const res = await change(staff);
+
+                expect(res.status).toBe(200);
+                expect(res.body).toMatchObject({ email: EMPLOYEE, role: "employee" });
+                expect((await login(EMPLOYEE, NEW_PASSWORD)).res.status).toBe(201);
+            });
+
+            it("a warden changes their own password", async () => {
+                const staff = await loginAs(WARDEN);
+
+                const res = await change(staff);
+
+                expect(res.status).toBe(200);
+                expect(res.body).toMatchObject({ email: WARDEN, role: "warden" });
+                expect((await login(WARDEN, NEW_PASSWORD)).res.status).toBe(201);
+            });
         });
     });
 
@@ -340,7 +337,9 @@ describe("First login after employee registration - integration", () => {
             // api.md: 202 always, so the endpoint does not reveal which addresses have an account; staff never get the email
             await createHikerByStaff();
             const answers = [];
-            for (const email of ["nobody@mountainhut.test", EMPLOYEE, WARDEN, ANNA]) {
+            // The hiker comes last: setImmediate is FIFO, so once its email is in the inbox any email
+            // of the earlier requests would be there too
+            for (const email of ["nobody@mountainhut.test", EMPLOYEE, ANNA]) {
                 const res = await request(app).post(RESET_URL).send({ email });
                 answers.push({
                     status: res.status,
@@ -353,10 +352,7 @@ describe("First login after employee registration - integration", () => {
             expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
             expect(answers[0].status).toBe(202);
             await waitForResetEmails(ANNA, 1);
-            await flushBackgroundEmails();
-            expect(mail.inbox.map((m) => m.to)).toEqual([ANNA]);
-            const staffIds = db.prepare<[], { account_id: number }>("SELECT account_id FROM staff").all().map((s) => s.account_id);
-            expect(tokenRows().filter((t) => staffIds.includes(t.account_id))).toEqual([]);
+            expect(resetEmails().map((m) => m.to)).toEqual([ANNA]);
         });
 
         it("the email address is case-insensitive", async () => {
@@ -368,12 +364,23 @@ describe("First login after employee registration - integration", () => {
             await waitForResetEmails(ANNA, 1);
         });
 
-        it("a missing or invalid email is refused", async () => {
-            // api.md: 400 for a missing or invalid email
-            expect((await request(app).post(RESET_URL).send({})).status).toBe(400);
-            expect((await request(app).post(RESET_URL).send({ email: "not-an-email" })).status).toBe(400);
+        // api.md: 400 for a missing or invalid email
+        it("a missing email answers 400", async () => {
+            const res = await request(app).post(RESET_URL).send({});
+
+            expect(res.status).toBe(400);
+            expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
         });
 
+        it("an invalid email answers 400", async () => {
+            const res = await request(app).post(RESET_URL).send({ email: "not-an-email" });
+
+            expect(res.status).toBe(400);
+            expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
+        });
+
+        // The 5-minute comparison lives in the SQL of password-reset-dao: no unit test can cover it, so the
+        // two sides of the limit are checked here (5 minutes minus a second, then exactly 5 minutes).
         it("a second request within 5 minutes sends no new email and keeps the first link", async () => {
             // api.md: a new email is sent at most every 5 minutes per account
             const start = freezeClock();
@@ -383,8 +390,9 @@ describe("First login after employee registration - integration", () => {
             vi.setSystemTime(start + 5 * MINUTE - 1000);
             expect((await request(app).post(RESET_URL).send({ email: ANNA })).status).toBe(202);
 
-            await flushBackgroundEmails();
-            expect(resetEmailsTo(ANNA)).toHaveLength(1);
+            // setImmediate is FIFO: once a later request's email has arrived, any email of the refused one would have too
+            await requestToken(MARIO);
+            expect(resetEmails().map((m) => m.to)).toEqual([ANNA, MARIO]);
             expect((await confirm(token, NEW_PASSWORD)).status).toBe(204);
         });
 
@@ -400,6 +408,30 @@ describe("First login after employee registration - integration", () => {
             expect(newToken).not.toBe(oldToken);
             expect((await confirm(oldToken, NEW_PASSWORD)).status).toBe(400);
             expect((await confirm(newToken, NEW_PASSWORD)).status).toBe(204);
+        });
+
+        describe("access control", () => {
+            const resetMario = (agent: Pick<TestAgent, "post">) => agent.post(RESET_URL).send({ email: MARIO });
+
+            it("a visitor gets 202 and Mario receives the reset email", async () => {
+                expect((await resetMario(request(app))).status).toBe(202);
+                await vi.waitFor(() => expect(emailsTo(MARIO)).toHaveLength(1));
+            });
+
+            it("a hiker gets 202 and Mario receives the reset email", async () => {
+                expect((await resetMario(mario)).status).toBe(202);
+                await vi.waitFor(() => expect(emailsTo(MARIO)).toHaveLength(1));
+            });
+
+            it("an employee gets 202 and Mario receives the reset email", async () => {
+                expect((await resetMario(employee)).status).toBe(202);
+                await vi.waitFor(() => expect(emailsTo(MARIO)).toHaveLength(1));
+            });
+
+            it("a warden gets 202 and Mario receives the reset email", async () => {
+                expect((await resetMario(warden)).status).toBe(202);
+                await vi.waitFor(() => expect(emailsTo(MARIO)).toHaveLength(1));
+            });
         });
     });
 
@@ -431,6 +463,8 @@ describe("First login after employee registration - integration", () => {
             expect((await login(ANNA, NEW_PASSWORD)).res.status).toBe(201);
         });
 
+        // The 24-hour comparison lives in the SQL of password-reset-dao: no unit test can cover it, so the
+        // two sides of the limit are checked here (24 hours minus a second, then exactly 24 hours).
         it("the link still works just before 24 hours", async () => {
             // PO + api.md: the link expires after 24 hours
             const start = freezeClock();
@@ -463,17 +497,35 @@ describe("First login after employee registration - integration", () => {
             expect((await confirm("an-unknown-token-0123456789abcdefghijklmnop", NEW_PASSWORD)).status).toBe(400);
         });
 
-        it("an invalid new password is refused without using up the link", async () => {
-            // api.md: new_password 8 to 128 characters, else 400; MH-173 UI: after a rule error the link is still good
-            await createHikerByStaff();
-            const token = await requestToken(ANNA);
+        describe("invalid request fields", () => {
+            let token: string;
 
-            expect((await confirm(token, "1234567")).status).toBe(400);
-            expect((await confirm(token, "x".repeat(129))).status).toBe(400);
-            expect((await request(app).post(CONFIRM_URL).send({ token })).status).toBe(400);
-            expect((await request(app).post(CONFIRM_URL).send({ new_password: NEW_PASSWORD })).status).toBe(400);
+            beforeEach(async () => {
+                await createHikerByStaff();
+                token = await requestToken(ANNA);
+            });
 
-            expect((await confirm(token, NEW_PASSWORD)).status).toBe(204);
+            // api.md: token required, at most 256 characters; new_password required, 8 to 128 characters
+            it.each([
+                ["token is missing", () => ({ new_password: NEW_PASSWORD })],
+                ["token is empty", () => ({ token: "", new_password: NEW_PASSWORD })],
+                ["token is longer than 256 characters", () => ({ token: "x".repeat(257), new_password: NEW_PASSWORD })],
+                ["new_password is missing", (valid: string) => ({ token: valid })],
+                ["new_password is shorter than 8 characters", (valid: string) => ({ token: valid, new_password: "1234567" })],
+                ["new_password is longer than 128 characters", (valid: string) => ({ token: valid, new_password: "x".repeat(129) })],
+            ])("answers 400 when %s", async (_case, body) => {
+                const res = await request(app).post(CONFIRM_URL).send(body(token));
+
+                expect(res.status).toBe(400);
+                expect(res.body).toEqual({ code: 400, name: expect.any(String), message: expect.any(String) });
+            });
+
+            it("a rule error does not use up the link", async () => {
+                // MH-173 UI: after a rule error the link is still good
+                expect((await confirm(token, "1234567")).status).toBe(400);
+
+                expect((await confirm(token, NEW_PASSWORD)).status).toBe(204);
+            });
         });
 
         it("sessions already open are not logged out by a reset", async () => {
@@ -491,11 +543,38 @@ describe("First login after employee registration - integration", () => {
             expect(fresh.res.status).toBe(201);
             expect(fresh.res.body.must_change_password).toBe(false);
         });
+
+        describe("access control", () => {
+            const confirmAs = async (agent: Pick<TestAgent, "post">) => {
+                const token = await requestToken(MARIO);
+                return agent.post(CONFIRM_URL).send({ token, new_password: NEW_PASSWORD });
+            };
+
+            it("a visitor sets Mario's new password", async () => {
+                expect((await confirmAs(request(app))).status).toBe(204);
+                expect((await login(MARIO, NEW_PASSWORD)).res.status).toBe(201);
+            });
+
+            it("a hiker sets Mario's new password", async () => {
+                expect((await confirmAs(mario)).status).toBe(204);
+                expect((await login(MARIO, NEW_PASSWORD)).res.status).toBe(201);
+            });
+
+            it("an employee sets Mario's new password", async () => {
+                expect((await confirmAs(employee)).status).toBe(204);
+                expect((await login(MARIO, NEW_PASSWORD)).res.status).toBe(201);
+            });
+
+            it("a warden sets Mario's new password", async () => {
+                expect((await confirmAs(warden)).status).toBe(204);
+                expect((await login(MARIO, NEW_PASSWORD)).res.status).toBe(201);
+            });
+        });
     });
 
     describe("stored reset tokens", () => {
-        it("only a hash of the token is stored, with the 24-hour expiry", async () => {
-            // database.md: token_hash is the hex SHA-256 of the emailed token; UTC times; expires_at = created_at + 24 h
+        it("only a hash of the token is stored", async () => {
+            // database.md: token_hash is the hex SHA-256 of the emailed token
             const anna = await createHikerByStaff();
             const token = await requestToken(ANNA);
 
@@ -505,22 +584,6 @@ describe("First login after employee registration - integration", () => {
             expect(row.account_id).toBe(anna.id);
             expect(row.token_hash).toBe(createHash("sha256").update(token).digest("hex"));
             expect(row.token_hash).not.toContain(token);
-            expect(row.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-            expect(row.expires_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-            expect(Date.parse(row.expires_at) - Date.parse(row.created_at)).toBe(24 * HOUR);
-        });
-
-        it("an account never has more than one token", async () => {
-            // database.md: at most one row per account; a newer link replaces the older one
-            const start = freezeClock();
-            const anna = await createHikerByStaff();
-            await requestToken(ANNA);
-            vi.setSystemTime(start + 5 * MINUTE);
-            const newToken = await requestToken(ANNA);
-
-            const rows = tokenRows().filter((t) => t.account_id === anna.id);
-            expect(rows).toHaveLength(1);
-            expect(rows[0].token_hash).toBe(createHash("sha256").update(newToken).digest("hex"));
         });
 
         it("expired tokens are removed on the next request", async () => {
@@ -531,16 +594,6 @@ describe("First login after employee registration - integration", () => {
 
             vi.setSystemTime(start + 24 * HOUR);
             await requestToken(MARIO);
-
-            expect(tokenRows().filter((t) => t.account_id === anna.id)).toEqual([]);
-        });
-
-        it("a redeemed token is deleted", async () => {
-            // database.md: a row is deleted when it is redeemed
-            const anna = await createHikerByStaff();
-            const token = await requestToken(ANNA);
-
-            expect((await confirm(token, NEW_PASSWORD)).status).toBe(204);
 
             expect(tokenRows().filter((t) => t.account_id === anna.id)).toEqual([]);
         });

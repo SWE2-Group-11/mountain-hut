@@ -22,6 +22,7 @@ type BookingRow = {
     slot_date: string;
     slot_start_time: string;
     duration: number;
+    menu: string | null;
     party_size: number;
 };
 
@@ -86,7 +87,7 @@ export const buildBookingConfirmationData = (db: Database.Database, bookingId: n
     // All seated_at rows of a booking refer to the same slot, so any row gives its date and start time
     const sql = `
         SELECT b.id, h.full_name, a.email,
-               sa.slot_date, sa.slot_start_time, s.duration,
+               sa.slot_date, sa.slot_start_time, s.duration, s.menu,
                SUM(sa.assigned_seats) AS party_size
         FROM booking b
         JOIN hiker h ON h.account_id = b.hiker_id
@@ -107,6 +108,7 @@ export const buildBookingConfirmationData = (db: Database.Database, bookingId: n
             slot: formatSlot(row.slot_start_time, row.duration),
             partySize: row.party_size,
             requirements: getRequirements(db, row.id),
+            menu: row.menu,
         },
     };
 };

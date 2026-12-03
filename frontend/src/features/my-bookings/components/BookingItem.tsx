@@ -6,6 +6,7 @@ import { bookingReference } from '../utils/bookingReference';
 import { ChangeBookingPanel } from './ChangeBookingPanel';
 import { CancelBookingPanel } from './CancelBookingPanel';
 import type { CancelOutcome } from '../hooks/useCancelBooking';
+import { MealMenu } from '../../meal-menu/components/MealMenu';
 
 interface BookingItemProps {
   booking: Reservation;
@@ -118,6 +119,9 @@ export const BookingItem: React.FC<BookingItemProps> = ({
           </dd>
         </div>
       </dl>
+
+      {/* The menu of the booked meal (while changing the booking, the panel below lets you pick another time) */}
+      {!editing && <MealMenu menu={booking.menu} title={`Menu at ${booking.slot}`} />}
 
       {/* While changing the booking, the panel below shows the food needs (and lets you edit them) */}
       {requirements.length > 0 && !editing && (

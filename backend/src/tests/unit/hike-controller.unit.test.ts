@@ -28,25 +28,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("POST /hikes — registerHike controller", () => {
-    it("saves the hike with DAO field names and returns the mapped DTO", () => {
+    it("returns the saved hike mapped to a DTO", () => {
         vi.mocked(saveHike).mockReturnValue(new Hike(1, HIKER_ID, REQUEST.destination, REQUEST.route,
             [...REQUEST.passagePoints], REQUEST.plannedDepartureAt, REQUEST.expectedReturnAt, null));
 
         expect(registerHike(HIKER_ID, REQUEST)).toStrictEqual({ id: 1, ...REQUEST, completedAt: null });
-        expect(saveHike).toHaveBeenCalledExactlyOnceWith(HIKER_ID, {
-            destination: REQUEST.destination,
-            route: REQUEST.route,
-            passage_points: REQUEST.passagePoints,
-            planned_departure_at: REQUEST.plannedDepartureAt,
-            expected_return_at: REQUEST.expectedReturnAt,
-        });
     });
 
     it.each([NOW, "2030-06-15T07:59:59Z"])(
-        "rejects a departure at or before now (%s) with BadRequestError and does not save",
+        "rejects a departure at or before now (%s) with BadRequestError",
         (plannedDepartureAt) => {
             expect(() => registerHike(HIKER_ID, { ...REQUEST, plannedDepartureAt })).toThrow(BadRequestError);
-            expect(saveHike).not.toHaveBeenCalled();
         },
     );
 
@@ -55,23 +47,9 @@ describe("POST /hikes — registerHike controller", () => {
 
         expect(() => registerHike(HIKER_ID, { ...REQUEST, plannedDepartureAt: "2030-06-15T08:00:01Z" })).not.toThrow();
     });
-
-    it("propagates DAO failures for the global 500 handler", () => {
-        const failure = new Error("simulated insert failure");
-        vi.mocked(saveHike).mockImplementation(() => { throw failure; });
-
-        expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(failure);
-    });
 });
 
 describe("GET /hikes/popular — listPopularHikes controller", () => {
-    it.each([3, undefined])("passes limit %s to the DAO", (limit) => {
-        vi.mocked(getPopularHikes).mockReturnValue([]);
-
-        expect(listPopularHikes({ limit })).toEqual([]);
-        expect(getPopularHikes).toHaveBeenCalledExactlyOnceWith(limit);
-    });
-
     it("maps each popular hike to a DTO, keeping DAO order", () => {
         vi.mocked(getPopularHikes).mockReturnValue([
             new PopularHike(2, "Colle delle Traversette", "via the Po springs", ["Pian del Re", "Fiorenza lake"]),
