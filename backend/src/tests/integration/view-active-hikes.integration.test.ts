@@ -1,7 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
-import { resetTestDatabase, loginAs, MARIO, LAURA, EMPLOYEE, WARDEN } from "../helpers";
+import { resetTestDatabase } from "../helpers";
+import { errorBody, loginSeedRoles, SEED_ACTIVE_HIKE, SEED_OVERDUE_HIKE, withTimes, type Agent } from "../hike-test-helpers";
 
 /*
  * View active hikes (story MH-21) - integration tests.
@@ -16,30 +17,19 @@ import { resetTestDatabase, loginAs, MARIO, LAURA, EMPLOYEE, WARDEN } from "../h
 const ACTIVE_HIKES_URL = "/api/v1/hikes/active";
 const completionUrl = (hikeId: number): string => `/api/v1/hikes/${hikeId}/completion`;
 
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-
 // Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
 // 5 (Mario, cancelled). Only 1 and 3 are in progress.
 const OVERDUE_HIKE = {
-    id: 3,
+    ...SEED_OVERDUE_HIKE,
     hiker: { id: 4, fullname: "Laura Bianchi", mobileNumber: "+39 347 987 6543", emergencyContact: null },
-    destination: "Colle delle Traversette",
-    route: "via the Po springs",
-    passagePoints: ["Pian del Re", "Fiorenza lake"],
     overdue: true,
 };
 const ACTIVE_HIKE = {
-    id: 1,
+    ...SEED_ACTIVE_HIKE,
     hiker: { id: 3, fullname: "Mario Rossi", mobileNumber: "+39 333 123 4567", emergencyContact: "Giulia Rossi, +39 333 765 4321" },
-    destination: "Viso Mozzo",
-    route: "via the Chiaretto lake",
-    passagePoints: ["Pian del Re", "Chiaretto lake"],
     overdue: false,
 };
 
-const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
-
-type Agent = Awaited<ReturnType<typeof loginAs>>;
 type ActiveHikeBody = {
     id: number;
     plannedDepartureAt: string;
@@ -47,32 +37,18 @@ type ActiveHikeBody = {
     overdue: boolean;
 };
 
-/** An expected list item: the seed's fields, and times in the UTC format. */
-const withTimes = (hike: typeof OVERDUE_HIKE | typeof ACTIVE_HIKE) => ({
-    ...hike,
-    plannedDepartureAt: expect.stringMatching(TIMESTAMP),
-    expectedReturnAt: expect.stringMatching(TIMESTAMP),
-});
-
 describe("GET /api/v1/hikes/active", () => {
     let mario: Agent;
     let laura: Agent;
     let employee: Agent;
     let warden: Agent;
 
-    // Each role logs in once: sessions live in memory and survive the reset before each test.
-    // The in-memory database starts empty, so it is seeded once here for the accounts to exist.
+    // Each role logs in once (see loginSeedRoles): sessions survive the reset before each test.
     beforeAll(async () => {
-        resetTestDatabase();
-        mario = await loginAs(MARIO);
-        laura = await loginAs(LAURA);
-        employee = await loginAs(EMPLOYEE);
-        warden = await loginAs(WARDEN);
+        ({ mario, laura, employee, warden } = await loginSeedRoles());
     });
 
-    beforeEach(() => {
-        resetTestDatabase();
-    });
+    beforeEach(resetTestDatabase);
 
     /** Lists the active hikes and records the time just before (truncated to the second) and just after the request. */
     const listActive = async (agent: Agent) => {

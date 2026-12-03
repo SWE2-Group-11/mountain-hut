@@ -1,7 +1,19 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
-import { resetTestDatabase, dayFromToday, loginAs, MARIO, LAURA, EMPLOYEE, WARDEN } from "../helpers";
+import { resetTestDatabase } from "../helpers";
+import {
+    errorBody,
+    loginHikerWhoMustChangePassword,
+    loginSeedRoles,
+    SEED_ACTIVE_HIKE as ACTIVE_HIKE,
+    SEED_CANCELLED_HIKE,
+    SEED_COMPLETED_HIKE,
+    SEED_OVERDUE_HIKE as OVERDUE_HIKE,
+    SEED_REGISTERED_HIKE as REGISTERED_HIKE,
+    TIMESTAMP,
+    type Agent,
+} from "../hike-test-helpers";
 
 /*
  * MH-187 Confirm safe arrival (story MH-22) - integration tests.
@@ -12,45 +24,15 @@ import { resetTestDatabase, dayFromToday, loginAs, MARIO, LAURA, EMPLOYEE, WARDE
  * JavaScript clock would no longer match them. The seed's margins (at least one hour) keep each
  * hike in its state while the tests run.
  */
-vi.mock("../../notifications/mail-sender", () => ({
-    createNodemailerSender: () => ({ send: async () => {} }),
-}));
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
-const RESERVATIONS_URL = "/api/v1/reservations";
-const SESSION_URL = "/api/v1/session";
 const completionUrl = (hikeId: number | string): string => `/api/v1/hikes/${hikeId}/completion`;
 
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-
-// Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
-// 5 (Mario, cancelled). No hike has id 99.
-const ACTIVE_HIKE = {
-    id: 1,
-    destination: "Viso Mozzo",
-    route: "via the Chiaretto lake",
-    passagePoints: ["Pian del Re", "Chiaretto lake"],
-};
-const REGISTERED_HIKE = {
-    id: 2,
-    destination: "Monte Granero",
-    route: "along the ridge from the hut",
-    passagePoints: [],
-};
-const OVERDUE_HIKE = {
-    id: 3,
-    destination: "Colle delle Traversette",
-    route: "via the Po springs",
-    passagePoints: ["Pian del Re", "Fiorenza lake"],
-};
-const COMPLETED_HIKE_ID = 4;
-const CANCELLED_HIKE_ID = 5;
+// Seed hikes: see hike-test-helpers. No hike has id 99.
+const COMPLETED_HIKE_ID = SEED_COMPLETED_HIKE.id;
+const CANCELLED_HIKE_ID = SEED_CANCELLED_HIKE.id;
 const MISSING_HIKE_ID = 99;
 
-const tomorrow = dayFromToday(1);
-
-const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
-
-type Agent = Awaited<ReturnType<typeof loginAs>>;
 type HikeBody = {
     id: number;
     destination: string;
@@ -67,19 +49,12 @@ describe("POST /api/v1/hikes/:hikeId/completion", () => {
     let employee: Agent;
     let warden: Agent;
 
-    // Each role logs in once: sessions live in memory and survive the reset before each test.
-    // The in-memory database starts empty, so it is seeded once here for the accounts to exist.
+    // Each role logs in once (see loginSeedRoles): sessions survive the reset before each test.
     beforeAll(async () => {
-        resetTestDatabase();
-        mario = await loginAs(MARIO);
-        laura = await loginAs(LAURA);
-        employee = await loginAs(EMPLOYEE);
-        warden = await loginAs(WARDEN);
+        ({ mario, laura, employee, warden } = await loginSeedRoles());
     });
 
-    beforeEach(() => {
-        resetTestDatabase();
-    });
+    beforeEach(resetTestDatabase);
 
     /** Sends the completion and records the time just before (truncated to the second) and just after it. */
     const complete = async (agent: Agent, hikeId: number) => {
@@ -136,17 +111,7 @@ describe("POST /api/v1/hikes/:hikeId/completion", () => {
 
         it("answers 403 to a hiker who must change the password, before looking up the hike", async () => {
             // The account is created by a staff booking in "registered" mode, after the reset that deletes it
-            const booking = await employee.post(RESERVATIONS_URL).send({
-                date: tomorrow,
-                slot: "13:00",
-                partySize: 2,
-                hiker: { mode: "registered", fullname: "Anna First", mobile_number: "+39 333 1112222", email: "anna.first@mountainhut.test" },
-            });
-            expect(booking.status).toBe(201);
-            const newHiker = request.agent(app);
-            const login = await newHiker.post(SESSION_URL).send({ email: "anna.first@mountainhut.test", password: booking.body.initialPassword });
-            expect(login.status).toBe(201);
-            expect(login.body.must_change_password).toBe(true);
+            const newHiker = await loginHikerWhoMustChangePassword(employee);
 
             // The hike does not exist: without the password-change guard the answer would be 404, not 403
             const res = await newHiker.post(completionUrl(MISSING_HIKE_ID));

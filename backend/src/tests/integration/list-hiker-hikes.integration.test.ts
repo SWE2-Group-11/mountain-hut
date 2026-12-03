@@ -2,7 +2,19 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
 import { resetTestDatabase, loginAs, PASSWORD } from "../helpers";
-import { loginHikerWhoMustChangePassword, loginSeedRoles, type Agent } from "../hike-test-helpers";
+import {
+    errorBody,
+    loginHikerWhoMustChangePassword,
+    loginSeedRoles,
+    SEED_ACTIVE_HIKE,
+    SEED_CANCELLED_HIKE,
+    SEED_COMPLETED_HIKE,
+    SEED_OVERDUE_HIKE,
+    SEED_REGISTERED_HIKE,
+    TIMESTAMP,
+    withTimes,
+    type Agent,
+} from "../hike-test-helpers";
 
 /*
  * List the authenticated hiker's hikes (story MH-20) - integration tests.
@@ -19,61 +31,14 @@ vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 const HIKES_URL = "/api/v1/hikes";
 const ACCOUNTS_URL = "/api/v1/accounts";
 
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-
 type HikeStatus = "registered" | "active" | "overdue" | "completed" | "cancelled";
 
-// Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
-// 5 (Mario, cancelled). Only the fields that do not depend on the clock.
-const MARIO_ACTIVE = {
-    id: 1,
-    destination: "Viso Mozzo",
-    route: "via the Chiaretto lake",
-    passagePoints: ["Pian del Re", "Chiaretto lake"],
-    completedAt: null,
-    status: "active",
-};
-const LAURA_REGISTERED = {
-    id: 2,
-    destination: "Monte Granero",
-    route: "along the ridge from the hut",
-    passagePoints: [],
-    completedAt: null,
-    status: "registered",
-};
-const LAURA_OVERDUE = {
-    id: 3,
-    destination: "Colle delle Traversette",
-    route: "via the Po springs",
-    passagePoints: ["Pian del Re", "Fiorenza lake"],
-    completedAt: null,
-    status: "overdue",
-};
-const MARIO_COMPLETED = {
-    id: 4,
-    destination: "Chiaretto lake",
-    route: "short loop from the hut",
-    passagePoints: [],
-    completedAt: expect.stringMatching(TIMESTAMP),
-    status: "completed",
-};
-const MARIO_CANCELLED = {
-    id: 5,
-    destination: "Monte Granero",
-    route: "along the ridge from the hut",
-    passagePoints: [],
-    completedAt: expect.stringMatching(TIMESTAMP),
-    status: "cancelled",
-};
-
-const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
-
-/** An expected list item: the seed's fields, and the planned times in the UTC format. */
-const withTimes = (hike: object) => ({
-    ...hike,
-    plannedDepartureAt: expect.stringMatching(TIMESTAMP),
-    expectedReturnAt: expect.stringMatching(TIMESTAMP),
-});
+// The seed hikes as this endpoint returns them: the shared seed fields, completedAt and the state.
+const MARIO_ACTIVE = { ...SEED_ACTIVE_HIKE, completedAt: null, status: "active" };
+const LAURA_REGISTERED = { ...SEED_REGISTERED_HIKE, completedAt: null, status: "registered" };
+const LAURA_OVERDUE = { ...SEED_OVERDUE_HIKE, completedAt: null, status: "overdue" };
+const MARIO_COMPLETED = { ...SEED_COMPLETED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), status: "completed" };
+const MARIO_CANCELLED = { ...SEED_CANCELLED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), status: "cancelled" };
 
 type HikeBody = {
     id: number;
@@ -94,9 +59,7 @@ describe("GET /api/v1/hikes", () => {
         ({ mario, laura, employee, warden } = await loginSeedRoles());
     });
 
-    beforeEach(() => {
-        resetTestDatabase();
-    });
+    beforeEach(resetTestDatabase);
 
     /** Lists the hikes and records the time just before (truncated to the second) and just after the request. */
     const listHikes = async (agent: Agent) => {

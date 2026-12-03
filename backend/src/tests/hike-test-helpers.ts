@@ -4,10 +4,57 @@ import { app } from "../app";
 import { dayFromToday, loginAs, resetTestDatabase, MARIO, LAURA, EMPLOYEE, WARDEN } from "./helpers";
 
 /*
- * Shared setup for the integration tests of the hike endpoints.
+ * Shared setup for the integration tests of the hike endpoints (confirm arrival, view active hikes,
+ * list the hiker's hikes). The seed hikes are in fixtures/seed.sql.
  */
 
 export type Agent = Awaited<ReturnType<typeof loginAs>>;
+
+/** A UTC time formatted YYYY-MM-DDTHH:mm:ssZ, as the API returns the hike times. */
+export const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+/** The ErrorDTO body of an error response. */
+export const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
+
+// Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
+// 5 (Mario, cancelled): the fields that do not depend on the clock.
+export const SEED_ACTIVE_HIKE = {
+    id: 1,
+    destination: "Viso Mozzo",
+    route: "via the Chiaretto lake",
+    passagePoints: ["Pian del Re", "Chiaretto lake"],
+};
+export const SEED_REGISTERED_HIKE = {
+    id: 2,
+    destination: "Monte Granero",
+    route: "along the ridge from the hut",
+    passagePoints: [] as string[],
+};
+export const SEED_OVERDUE_HIKE = {
+    id: 3,
+    destination: "Colle delle Traversette",
+    route: "via the Po springs",
+    passagePoints: ["Pian del Re", "Fiorenza lake"],
+};
+export const SEED_COMPLETED_HIKE = {
+    id: 4,
+    destination: "Chiaretto lake",
+    route: "short loop from the hut",
+    passagePoints: [] as string[],
+};
+export const SEED_CANCELLED_HIKE = {
+    id: 5,
+    destination: "Monte Granero",
+    route: "along the ridge from the hut",
+    passagePoints: [] as string[],
+};
+
+/** An expected list item: the given fields, and the planned times in the UTC format. */
+export const withTimes = <T extends object>(hike: T) => ({
+    ...hike,
+    plannedDepartureAt: expect.stringMatching(TIMESTAMP),
+    expectedReturnAt: expect.stringMatching(TIMESTAMP),
+});
 
 /**
  * Seeds the database and logs in Mario, Laura, the employee and the warden, for a beforeAll.
