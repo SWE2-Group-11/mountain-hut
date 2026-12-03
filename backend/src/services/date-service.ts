@@ -1,3 +1,6 @@
+import { DateTime } from "luxon";
+import { HUT_TIMEZONE } from "../config/config";
+
 /**
  * Returns the given date as YYYY-MM-DD in the server's local time zone.
  */
@@ -29,3 +32,12 @@ export const minutesToTime = (minutes: number): string => {
     const remainder = String(minutes % 60).padStart(2, "0");
     return `${hours}:${remainder}`;
 };
+
+/**
+ * Returns the instant a slot starts: slot date and time are wall-clock times at the hut,
+ * so they are interpreted in HUT_TIMEZONE, regardless of the server timezone.
+ * @param date The day of the slot (YYYY-MM-DD).
+ * @param startTime The start time of the slot (HH:mm).
+ */
+export const slotStart = (date: string, startTime: string): DateTime =>
+    DateTime.fromISO(`${date}T${startTime}`, { zone: HUT_TIMEZONE });
