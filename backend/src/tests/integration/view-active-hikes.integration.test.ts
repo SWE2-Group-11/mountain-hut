@@ -131,7 +131,7 @@ describe("GET /api/v1/hikes/active", () => {
         });
 
         it("removes a hike from the list once its hiker confirms the end", async () => {
-            expect((await mario.post(completionUrl(ACTIVE_HIKE.id))).status).toBe(200);
+            expect((await mario.post(completionUrl(ACTIVE_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
 
             const res = await employee.get(ACTIVE_HIKES_URL);
 
@@ -140,9 +140,9 @@ describe("GET /api/v1/hikes/active", () => {
         });
 
         it("returns an empty list when no hike is active", async () => {
-            expect((await mario.post(completionUrl(ACTIVE_HIKE.id))).status).toBe(200);
-            expect((await laura.post(completionUrl(OVERDUE_HIKE.id))).status).toBe(200);
-            expect((await elena.post(completionUrl(IN_PROGRESS_HIKE.id))).status).toBe(200);
+            expect((await mario.post(completionUrl(ACTIVE_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
+            expect((await laura.post(completionUrl(OVERDUE_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
+            expect((await elena.post(completionUrl(IN_PROGRESS_HIKE.id)).send({ action: "confirm_return" })).status).toBe(200);
 
             const res = await employee.get(ACTIVE_HIKES_URL);
 

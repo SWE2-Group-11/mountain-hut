@@ -352,19 +352,22 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required permissions or must change their password
   - `500 Internal Server Error`: unexpected server error
 
-### POST /hikes/:hikeId/completion - Confirm the end of a hike
+### POST /hikes/:hikeId/completion - Cancel a hike or confirm a safe return
 
-- **Description:** marks a hike of the authenticated hiker as completed at the current time, so the hut knows no follow-up action is required. If the hike has not started yet (current time before `plannedDepartureAt`), it is marked as cancelled. A hike can be completed only once
+- **Description:** applies the authenticated hiker's requested action to their hike. The server checks its current state and records the completion time together in one transaction
 - **Authentication:** required
 - **Permissions:** hiker
 - **Path parameters:**
   - `hikeId`: required positive integer, hike identifier
-- **Request body:** none
+- **Request body:**
+  - `action`: required, `cancel` or `confirm_return`
+    - `cancel`: allowed before `plannedDepartureAt` while the hike is `registered`
+    - `confirm_return`: allowed from `plannedDepartureAt` while the hike is `active` or `overdue`
 - **Responses:**
   - `200 OK`: returns the updated hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). The hike is cancelled if `completedAt` is before `plannedDepartureAt`
-  - `400 Bad Request`: invalid `hikeId`
+  - `400 Bad Request`: invalid `hikeId`, or missing or invalid `action`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
   - `404 Not Found`: the hike does not exist
-  - `409 Conflict`: the hike is already completed or cancelled
+  - `409 Conflict`: the action is incompatible with the hike's current state, including hikes already completed or cancelled. The hike remains unchanged
   - `500 Internal Server Error`: unexpected server error
