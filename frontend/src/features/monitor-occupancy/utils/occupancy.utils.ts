@@ -1,4 +1,4 @@
-import type { DayTotals, OccupancyLevel, SlotOccupancy } from '../types/occupany.types';
+import type { DayTotals, OccupancyLevel, SlotOccupancy } from '../types/occupancy.types';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 

@@ -4,8 +4,8 @@ import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { addDays, parseDate } from '../../repeat-week/utils/weeks';
 import { formatLocalDate } from '../../slot-setup/utils/slotSetup.utils';
 import { hutToday, slotHasStarted } from '../../slot-menus/utils/menuWindow';
-import { useOccupancy } from '../hooks/useOccupany';
-import { dayTotals, percentBooked, seatsText } from '../utils/occupany.utils';
+import { useOccupancy } from '../hooks/useOccupancy';
+import { dayTotals, percentBooked, seatsText } from '../utils/occupancy.utils';
 import { SlotOccupancyCard } from './SlotOccupancyCard';
 
 const longDate = (date: string): string =>

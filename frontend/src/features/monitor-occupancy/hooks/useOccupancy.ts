@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { hutToday } from '../../slot-menus/utils/menuWindow';
-import { fetchOccupancy } from '../api/occupanyApi';
-import type { SlotOccupancy } from '../types/occupany.types';
+import { fetchOccupancy } from '../api/occupancyApi';
+import type { SlotOccupancy } from '../types/occupancy.types';
 
 // The seats change while people book: the page asks again by itself, without hiding what is on screen
 const REFRESH_MS = 30_000;
@@ -28,27 +28,37 @@ export function useOccupancy() {
 
   useEffect(() => {
     let cancelled = false;
+    // Only the answer of the latest request counts: an older request that ends last must not overwrite newer numbers
+    let latest = 0;
+    let inFlight = false;
 
     async function load(silent: boolean) {
+      // A refresh does not start while the previous request is still running
+      if (silent && inFlight) return;
+      const mine = ++latest;
+      inFlight = true;
       if (!silent) {
         setLoading(true);
         setError(null);
       }
       try {
         const data = await fetchOccupancy(date);
-        if (cancelled) return;
+        if (cancelled || mine !== latest) return;
         setSlots(data);
+        // Any successful load removes the blocking error, also one left by an earlier failed load
+        setError(null);
         setStale(false);
         setUpdatedAt(new Date());
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || mine !== latest) return;
         if (silent) setStale(true);
         else {
           setSlots([]);
           setError(errorText(err));
         }
       } finally {
-        if (!cancelled && !silent) setLoading(false);
+        if (mine === latest) inFlight = false;
+        if (!cancelled && mine === latest) setLoading(false);
       }
     }
 

@@ -1,6 +1,6 @@
 import { apiClient } from '../../../api/client';
-import type { SlotOccupancy } from '../types/occupany.types';
-import { endTimeOf } from '../utils/occupany.utils';
+import type { SlotOccupancy } from '../types/occupancy.types';
+import { endTimeOf } from '../utils/occupancy.utils';
 
 interface OccupancyRow {
   date: string;

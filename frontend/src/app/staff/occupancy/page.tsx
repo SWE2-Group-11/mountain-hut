@@ -1,5 +1,5 @@
 import { StaffLayout } from '../../../components/layout/StaffLayout';
-import { OccupancyBoard } from '../../../features/monitor-occupany/components/OccupancyBoard';
+import { OccupancyBoard } from '../../../features/monitor-occupancy/components/OccupancyBoard';
 
 export default function OccupancyPage() {
   return (

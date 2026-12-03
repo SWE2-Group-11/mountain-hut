@@ -14,7 +14,7 @@ import ForgotPasswordPage from './app/forgot-password/page';
 import ResetPasswordPage from './app/reset-password/page';
 import RepeatWeekPage from './app/staff/slots/repeat/page';
 import MenusPage from './app/staff/menus/page';
-import OccupancyPage from './app/staff/occupany/page';
+import OccupancyPage from './app/staff/occupancy/page';
 import RegisterHikePage from './app/register-hike/page';
 
 export default function App() {
@@ -37,13 +37,11 @@ export default function App() {
         <Route path="/my-bookings" element={<MyBookingsPage />} />
         <Route path="/register-hike" element={<RegisterHikePage />} />
       </Route>
-
       <Route element={<ProtectedRoute allowedRoles={['employee', 'warden']} />}>
         <Route path="/staff/slots" element={<SlotSetupPage />} />
         <Route path="/staff/reserve" element={<StaffReservePage />} />
         <Route path="/staff/slots/repeat" element={<RepeatWeekPage />} />
-                <Route path="/staff/menus" element={<MenusPage />} />
-                        <Route path="/staff/menus" element={<MenusPage />} />
+        <Route path="/staff/menus" element={<MenusPage />} />
         <Route path="/staff/occupancy" element={<OccupancyPage />} />
       </Route>
     </Routes>

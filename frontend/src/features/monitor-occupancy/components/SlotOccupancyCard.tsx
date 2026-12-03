@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock } from 'lucide-react';
-import type { OccupancyLevel, SlotOccupancy } from '../types/occupany.types';
-import { occupancyLevel, percentBooked, seatsText } from '../utils/occupany.utils';
+import type { OccupancyLevel, SlotOccupancy } from '../types/occupancy.types';
+import { occupancyLevel, percentBooked, seatsText } from '../utils/occupancy.utils';
 
 interface SlotOccupancyCardProps {
   slot: SlotOccupancy;
