@@ -3,8 +3,8 @@ import { BadRequestError } from "../../models/errors/badrequest-error";
 import { SlotTable } from "../../models/entities/slot_table";
 import { ConflictError } from "../../models/errors/conflict-error";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSlot, getConfigurations, getAvailability, getSlots } from "../../controllers/slot-controller";
-import { getAvailableSlotsByDate, getSavedConfigurations, getSlot, getSlotTables, saveSlot, type SlotAvailability, type SlotConfiguration } from "../../dao/slot-dao";
+import { createSlot, getConfigurations, getAvailability, getSlotOccupancy, getSlots } from "../../controllers/slot-controller";
+import { getAvailableSlotsByDate, getSavedConfigurations, getSlot, getSlotOccupancyByDate, getSlotTables, saveSlot, type SlotAvailability, type SlotConfiguration, type SlotOccupancy } from "../../dao/slot-dao";
 import { getBookingAvailability } from "../../dao/booking-dao";
 import { type Assignment } from "../../domain/booking-rules";
 import { GetAvailabilityResponseDTO, type GetAvailabilityRequestDTO } from "../../models/dto/slot-dto";
@@ -15,6 +15,7 @@ import { NotFoundError } from "../../models/errors/notfound-error";
 vi.mock("../../dao/slot-dao", () => ({
     getAvailableSlotsByDate: vi.fn(), getSavedConfigurations: vi.fn(),
     getSlot: vi.fn(), getSlotTables: vi.fn(), saveSlot: vi.fn(),
+    getSlotOccupancyByDate: vi.fn(),
 }));
 vi.mock("../../dao/booking-dao", () => ({ getBookingAvailability: vi.fn() }));
 
@@ -32,6 +33,18 @@ function makeAvailability(
         slot: new Slot(DAY, startTime, 60, menu),
         total_seats: totalSeats,
         available_seats: availableSeats,
+    };
+}
+
+function makeOccupancy(
+    startTime: string,
+    totalSeats = 10,
+    bookedSeats = 4,
+    menu: string | null = null,
+): SlotOccupancy {
+    return {
+        ...makeAvailability(startTime, totalSeats, totalSeats - bookedSeats, menu),
+        booked_seats: bookedSeats,
     };
 }
 
@@ -87,6 +100,36 @@ describe("GET /slots — getSlots controller", () => {
 
         vi.setSystemTime(new Date("2030-06-15T08:00:00.001Z"));
         expect(getSlots({ date: DAY })).toEqual([]);
+    });
+});
+
+describe("GET /slots/occupancy — getSlotOccupancy controller", () => {
+    it("returns booked and remaining seats of every slot, in the DAO order", () => {
+        vi.mocked(getSlotOccupancyByDate).mockReturnValue([
+            makeOccupancy("12:00", 12, 8, MENU),
+            makeOccupancy("19:00", 20, 5),
+        ]);
+
+        expect(getSlotOccupancy({ date: DAY })).toEqual([
+            {
+                date: DAY, start_time: "12:00", duration: 60,
+                total_seats: 12, available_seats: 4, bookedSeats: 8, menu: MENU,
+            },
+            {
+                date: DAY, start_time: "19:00", duration: 60,
+                total_seats: 20, available_seats: 15, bookedSeats: 5, menu: null,
+            },
+        ]);
+    });
+
+    it("keeps slots past their booking cutoff, unlike getSlots", () => {
+        // 07:00Z: 09:00 and 10:00 are closed for hikers but must stay visible to the staff
+        vi.mocked(getSlotOccupancyByDate).mockReturnValue([
+            makeOccupancy("09:00"),
+            makeOccupancy("10:00"),
+        ]);
+
+        expect(getSlotOccupancy({ date: DAY }).map((s) => s.start_time)).toEqual(["09:00", "10:00"]);
     });
 });
 
@@ -204,7 +247,7 @@ const slotWithTables = (date: string, start: string, duration: number, tables: [
     tables: tables.map(([n, s]) => new SlotTable(date, start, n, s)),
 });
 
-describe("getConfigurations", () => {
+describe("GET /slots/configurations — getConfigurations controller", () => {
     it("maps each configuration to date, startTime, endTime, tables and totalSeats, keeping DAO order", () => {
         vi.mocked(getSavedConfigurations).mockReturnValue([
             slotWithTables("2026-12-02", "19:00", 150, [[1, 4], [2, 2]]),
@@ -230,7 +273,7 @@ describe("getConfigurations", () => {
     });
 });
 
-describe("createSlot", () => {
+describe("POST /slots — createSlot controller", () => {
     const base = { date: "2026-12-01", startTime: "12:00", endTime: "14:00" };
 
     it("returns the created slot with its tables, end time and total seats", () => {
@@ -294,7 +337,7 @@ function capacityConfiguration(
     };
 }
 
-describe("createSlot — boundary and error cases", () => {
+describe("POST /slots — createSlot controller, boundary and error cases", () => {
     const copiedRequest = { date: CAPACITY_DAY, startTime: "12:15", endTime: "14:00", copyFrom: CAPACITY_SOURCE };
 
     beforeEach(() => {
