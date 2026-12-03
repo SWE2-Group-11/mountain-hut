@@ -156,13 +156,13 @@ describe("POST /hikes/:hikeId/completion — confirmHikeCompletion controller", 
     it("throws NotFoundError when the hike does not exist", () => {
         vi.mocked(getHikeById).mockReturnValue(undefined);
 
-        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(NotFoundError);
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toThrow(NotFoundError);
     });
 
     it("throws ForbiddenError when the hike belongs to another hiker", () => {
         vi.mocked(getHikeById).mockReturnValue(makeHike(OTHER_HIKER_ID));
 
-        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(ForbiddenError);
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toThrow(ForbiddenError);
     });
 
     it.each([
@@ -171,14 +171,14 @@ describe("POST /hikes/:hikeId/completion — confirmHikeCompletion controller", 
     ])("throws ConflictError when the hike is already %s (completed at %s)", (_state, completedAt) => {
         vi.mocked(getHikeById).mockReturnValue(makeHike(HIKER_ID, completedAt));
 
-        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(ConflictError);
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toThrow(ConflictError);
     });
 
     it("completes the hiker's own open hike at the current time, without milliseconds", () => {
         vi.mocked(getHikeById).mockReturnValue(makeHike());
         vi.mocked(completeHike).mockReturnValue(true);
 
-        expect(confirmHikeCompletion(HIKER_ID, HIKE_ID)).toStrictEqual({
+        expect(confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toStrictEqual({
             id: HIKE_ID,
             destination: "Viso Mozzo",
             route: "via the Chiaretto lake",
@@ -194,7 +194,7 @@ describe("POST /hikes/:hikeId/completion — confirmHikeCompletion controller", 
         vi.mocked(getHikeById).mockReturnValue(makeHike());
         vi.mocked(completeHike).mockReturnValue(true);
 
-        const result = confirmHikeCompletion(HIKER_ID, HIKE_ID);
+        const result = confirmHikeCompletion(HIKER_ID, HIKE_ID, "cancel");
 
         expect(result).toStrictEqual({
             id: HIKE_ID,
@@ -209,10 +209,26 @@ describe("POST /hikes/:hikeId/completion — confirmHikeCompletion controller", 
         expect(Date.parse(result.completedAt!)).toBeLessThan(Date.parse(result.plannedDepartureAt));
     });
 
+    it("rejects cancellation at the departure time", () => {
+        vi.setSystemTime(new Date(DEPARTURE));
+        vi.mocked(getHikeById).mockReturnValue(makeHike());
+        vi.mocked(completeHike).mockReturnValue(true);
+
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "cancel")).toThrow(ConflictError);
+    });
+
+    it("rejects return confirmation before departure", () => {
+        vi.setSystemTime(new Date(NOW));
+        vi.mocked(getHikeById).mockReturnValue(makeHike());
+        vi.mocked(completeHike).mockReturnValue(true);
+
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toThrow(ConflictError);
+    });
+
     it("throws ConflictError when the hike can no longer be completed", () => {
         vi.mocked(getHikeById).mockReturnValue(makeHike());
         vi.mocked(completeHike).mockReturnValue(false);
 
-        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID)).toThrow(ConflictError);
+        expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toThrow(ConflictError);
     });
 });

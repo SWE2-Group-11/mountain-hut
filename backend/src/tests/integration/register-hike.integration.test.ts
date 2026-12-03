@@ -180,8 +180,8 @@ describe("POST /api/v1/hikes", () => {
         it("ignores a cancelled hike", async () => {
             const first = await hiker.post(HIKES_URL).send(hikeRequest(24, 30));
             expect(first.status).toBe(201);
-            // Completed before its departure, so it is cancelled
-            expect((await hiker.post(`${HIKES_URL}/${first.body.id}/completion`)).status).toBe(200);
+            const cancellation = await hiker.post(`${HIKES_URL}/${first.body.id}/completion`).send({ action: "cancel" });
+            expect(cancellation.status).toBe(200);
 
             const res = await hiker.post(HIKES_URL).send(hikeRequest(26, 28));
 

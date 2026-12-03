@@ -7,10 +7,12 @@ import {
     registerHike
 } from "../controllers/hike-controller";
 import {
+    CompleteHikeRequestSchema,
     GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
     RegisterHikeRequestSchema,
     type ActiveHikeResponseDTO,
+    type CompleteHikeRequestDTO,
     type CompleteHikeResponseDTO,
     type HikeIdParamsDTO,
     type HikeResponseDTO,
@@ -61,14 +63,16 @@ router.get(
     }
 );
 
-// Confirm the end of a hike of the authenticated hiker (cancelled if confirmed before departure)
+// Cancel a planned hike or confirm a safe return for a hike in progress
 router.post(
     "/:hikeId/completion",
     requireRole("hiker"),
     validateParams(HikeIdParamsSchema),
+    validateBody(CompleteHikeRequestSchema),
     (req: Request, res: Response<CompleteHikeResponseDTO>) => {
         const { hikeId } = req.parsedParams as HikeIdParamsDTO;
-        res.json(confirmHikeCompletion(req.user!.id, hikeId));
+        const { action } = req.body as CompleteHikeRequestDTO;
+        res.json(confirmHikeCompletion(req.user!.id, hikeId, action));
     }
 );
 
