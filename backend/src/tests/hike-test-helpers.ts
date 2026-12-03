@@ -16,7 +16,7 @@ export const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 /** The ErrorDTO body of an error response. */
 export const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
 
-/** Elena, the seed hiker added after the seed accounts (fixtures/seed.sql), with the password of Mario. */
+/** Elena, the 5th account in seed-accounts.json, with one active hike in the seed. */
 export const ELENA = "elena.conti@mountainhut.test";
 
 // Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),

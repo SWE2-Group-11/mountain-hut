@@ -3,7 +3,6 @@ import request from "supertest";
 import { app } from "../../app";
 import { resetTestDatabase } from "../helpers";
 import {
-    ELENA,
     errorBody,
     loginSeedRoles,
     SEED_ACTIVE_HIKE,
@@ -25,7 +24,6 @@ import {
 
 const ACTIVE_HIKES_URL = "/api/v1/hikes/active";
 const completionUrl = (hikeId: number): string => `/api/v1/hikes/${hikeId}/completion`;
-const ACCOUNTS_URL = "/api/v1/accounts";
 
 // Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
 // 5 (Mario, cancelled), 6 (Elena, active). Only 1, 3 and 6 are in progress.
@@ -39,12 +37,12 @@ const ACTIVE_HIKE = {
     hiker: { id: 3, fullname: "Mario Rossi", mobileNumber: "+39 333 123 4567", emergencyContact: "Giulia Rossi, +39 333 765 4321" },
     overdue: false,
 };
-// Elena's account id follows the seed accounts: read in beforeAll
-const inProgressHike = (elenaId: number) => ({
+const IN_PROGRESS_HIKE = {
     ...SEED_IN_PROGRESS_HIKE,
-    hiker: { id: elenaId, fullname: "Elena Conti", mobileNumber: "+39 345 222 3344", emergencyContact: "Marco Conti, +39 345 999 8877" },
+    // 5th account in seed-accounts.json
+    hiker: { id: 5, fullname: "Elena Conti", mobileNumber: "+39 345 222 3344", emergencyContact: "Marco Conti, +39 345 999 8877" },
     overdue: false,
-});
+};
 
 type ActiveHikeBody = {
     id: number;
@@ -59,15 +57,10 @@ describe("GET /api/v1/hikes/active", () => {
     let elena: Agent;
     let employee: Agent;
     let warden: Agent;
-    let IN_PROGRESS_HIKE: ReturnType<typeof inProgressHike>;
 
     // Each role logs in once (see loginSeedRoles): sessions survive the reset before each test.
     beforeAll(async () => {
         ({ mario, laura, elena, employee, warden } = await loginSeedRoles());
-        // Elena's account id, as the hiker search gives it to the staff
-        const found = await employee.get(ACCOUNTS_URL).query({ email: ELENA });
-        expect(found.status).toBe(200);
-        IN_PROGRESS_HIKE = inProgressHike(found.body[0].id);
     });
 
     beforeEach(resetTestDatabase);
