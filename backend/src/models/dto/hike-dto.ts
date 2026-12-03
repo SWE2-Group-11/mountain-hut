@@ -1,4 +1,5 @@
 import {z} from "zod";
+import type { HikeStatus } from "../../domain/hike-rules";
 
 const UtcDateTimeSchema = z.iso.datetime({ precision: 0});
 
@@ -35,6 +36,32 @@ export type RegisterHikeResponseDTO = PopularHikeResponseDTO & {
 };
 
 /**
+ * Contacts of the hiker of an active hike, so the staff can reach them
+ * (or their emergency contact) if they do not come back in time.
+ */
+export type ActiveHikeHikerDTO = {
+    id: number,
+    fullname: string,
+    mobileNumber: string,
+    emergencyContact: string | null,
+};
+
+/**
+ * A hike in progress (departed and not completed yet), as seen by the staff.
+ * Used in GET /hikes/active
+ */
+export type ActiveHikeResponseDTO = {
+    id: number,
+    hiker: ActiveHikeHikerDTO,
+    destination: string,
+    route: string,
+    passagePoints: string[],
+    plannedDepartureAt: string,
+    expectedReturnAt: string,
+    overdue: boolean,   // true if the expected return time has already passed
+};
+
+/**
  * Validation schema for the path parameters identifying a hike.
  * Used in POST /hikes/:hikeId/completion
  */
@@ -47,3 +74,8 @@ export type HikeIdParamsDTO = z.infer<typeof HikeIdParamsSchema>;
 
 // Same shape as a registered hike: completedAt tells whether it was completed or cancelled
 export type CompleteHikeResponseDTO = RegisterHikeResponseDTO;
+
+// A hike of the hiker with its current state, derived from its times
+export type HikeResponseDTO = RegisterHikeResponseDTO & {
+    status: HikeStatus,
+};

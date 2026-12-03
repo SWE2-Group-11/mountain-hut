@@ -31,6 +31,7 @@ import { BOOKING_CUTOFF_HOURS, HUT_TIMEZONE, CHANGE_BOOKING_CUTOFF_HOURS } from 
 import { notifyBookingCreated } from "../notifications/booking-confirmation";
 import { notifyInitialPassword } from "../notifications/initial-password";
 import { generateInitialPassword } from "../services/password-service";
+import { slotStart } from "../services/date-service";
 import { DateTime } from "luxon";
 import type {
     CreateStaffReservationRequestDTO,
@@ -142,13 +143,8 @@ export const createStaffReservation = (
             throw new NotFoundError("The requested slot does not exist");
         }
 
-        const start = DateTime.fromISO(`${slot.date}T${slot.start_time}`, {
-            zone: HUT_TIMEZONE,
-        });
-        const now = DateTime.now().setZone(HUT_TIMEZONE);
-
         // Staff can book until the slot starts, without the hiker's cutoff.
-        if (now.toMillis() > start.toMillis()) {
+        if (Date.now() > slotStart(slot.date, slot.start_time).toMillis()) {
             throw new BadRequestError("Staff reservations cannot be made after the slot has started");
         }
 

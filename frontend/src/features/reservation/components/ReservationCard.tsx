@@ -7,6 +7,7 @@ import { TimeSlotStep } from './TimeSlotStep';
 import { PartySizeStep } from './PartySizeStep';
 import { SummaryBox } from './SummaryBox';
 import { RequirementsStep } from './RequirementsStep';
+import { MealMenu } from '../../meal-menu/components/MealMenu';
 
 const formatLongDate = (date: Date) =>
   date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -18,6 +19,7 @@ export const ReservationCard: React.FC = () => {
     selectedTime,
     partySize,
     slots,
+    selectedSlot,
     slotsLoading,
     slotsError,
     setSelectedDate,
@@ -130,7 +132,10 @@ export const ReservationCard: React.FC = () => {
                 </ul>
               </div>
             )}
-
+{/* The menu of the booked meal (the booking answer does not carry it: it comes from the slot list) */}
+{selectedSlot && selectedSlot.start_time === reservation.slot && (
+  <MealMenu menu={selectedSlot.menu} title={`Menu at ${reservation.slot}`} className="bg-white" />
+)}
             {/* Table assignment decided by the server */}
             <div className="bg-white rounded-2xl p-4 border border-[#EFEADF] space-y-2">
               <span className="font-bold text-[#234E39] block uppercase tracking-wider text-[10px]">

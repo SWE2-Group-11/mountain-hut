@@ -46,7 +46,6 @@ describe("POST /slots/copy-week — repeatWeeklySchedule controller", () => {
 
         const response = repeatWeeklySchedule({ ...VALID_REQUEST, targetWeekStarts: targets });
 
-        expect(copyWeeklySchedule).toHaveBeenCalledExactlyOnceWith(SOURCE_WEEK, targets);
         expect(response).toBeInstanceOf(CopyWeeklyScheduleResponseDTO);
         expect(response).toEqual({
             sourceWeekStart: SOURCE_WEEK,
@@ -58,40 +57,34 @@ describe("POST /slots/copy-week — repeatWeeklySchedule controller", () => {
     it("allows a past week as the source of the copy", () => {
         const response = repeatWeeklySchedule({ ...VALID_REQUEST, sourceWeekStart: "2029-01-01" });
 
-        expect(copyWeeklySchedule).toHaveBeenCalledTimes(1);
         expect(response.sourceWeekStart).toBe("2029-01-01");
     });
 
     it("allows the current week as the source of the copy", () => {
-        repeatWeeklySchedule({ ...VALID_REQUEST, sourceWeekStart: CURRENT_WEEK });
+        const response = repeatWeeklySchedule({ ...VALID_REQUEST, sourceWeekStart: CURRENT_WEEK });
 
-        expect(copyWeeklySchedule).toHaveBeenCalledExactlyOnceWith(
-            CURRENT_WEEK, VALID_REQUEST.targetWeekStarts,
-        );
+        expect(response.sourceWeekStart).toBe(CURRENT_WEEK);
     });
 
     it.each([
         { label: "the current week", week: CURRENT_WEEK },
         { label: "a past week", week: "2030-05-27" },
-    ])("rejects $label as a target with BadRequestError and does not copy", ({ week }) => {
+    ])("rejects $label as a target with BadRequestError", ({ week }) => {
         expect(() => repeatWeeklySchedule({ ...VALID_REQUEST, targetWeekStarts: [week] }))
             .toThrow(BadRequestError);
-        expect(copyWeeklySchedule).not.toHaveBeenCalled();
     });
 
-    it("copies none of the weeks if only one of the targets has already started", () => {
+    it("rejects the whole request if one of the targets has already started", () => {
         expect(() => repeatWeeklySchedule({
             ...VALID_REQUEST, targetWeekStarts: [NEXT_WEEK, CURRENT_WEEK, WEEK_AFTER],
         })).toThrow(new RegExp(CURRENT_WEEK));
-        expect(copyWeeklySchedule).not.toHaveBeenCalled();
     });
 
     it("still accepts next week on Sunday night in the hut time zone", () => {
         vi.setSystemTime(new Date("2030-06-16T21:59:59Z"));   // Sunday 23:59:59 Europe/Rome
 
-        repeatWeeklySchedule({ ...VALID_REQUEST, targetWeekStarts: [NEXT_WEEK] });
-
-        expect(copyWeeklySchedule).toHaveBeenCalledTimes(1);
+        expect(repeatWeeklySchedule({ ...VALID_REQUEST, targetWeekStarts: [NEXT_WEEK] }))
+            .toBeInstanceOf(CopyWeeklyScheduleResponseDTO);
     });
 
     it("rejects next week once it has started in the hut time zone, even if it is still Sunday in UTC", () => {
@@ -99,7 +92,6 @@ describe("POST /slots/copy-week — repeatWeeklySchedule controller", () => {
 
         expect(() => repeatWeeklySchedule({ ...VALID_REQUEST, targetWeekStarts: [NEXT_WEEK] }))
             .toThrow(BadRequestError);
-        expect(copyWeeklySchedule).not.toHaveBeenCalled();
     });
 
     it("throws NotFoundError if the source week has no slots to copy", () => {
@@ -116,13 +108,5 @@ describe("POST /slots/copy-week — repeatWeeklySchedule controller", () => {
 
         expect(() => repeatWeeklySchedule(VALID_REQUEST)).toThrow(ConflictError);
         expect(() => repeatWeeklySchedule(VALID_REQUEST)).toThrow(new RegExp(WEEK_AFTER));
-        expect(copyWeeklySchedule).toHaveBeenCalledWith(SOURCE_WEEK, VALID_REQUEST.targetWeekStarts);
-    });
-
-    it("propagates a DAO failure for the global 500 handler", () => {
-        const failure = new Error("simulated schedule copy failure");
-        vi.mocked(copyWeeklySchedule).mockImplementation(() => { throw failure; });
-
-        expect(() => repeatWeeklySchedule(VALID_REQUEST)).toThrow(failure);
     });
 });

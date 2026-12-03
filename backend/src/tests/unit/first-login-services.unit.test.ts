@@ -20,22 +20,31 @@ Request and response are fakes; hashing is real.
 
 vi.mock("../../dao/account-dao", () => ({ getAccountByCredentials: vi.fn() }));
 
-const fakeRes = () => {
-    const res = { status: vi.fn(), json: vi.fn() };
-    res.status.mockReturnValue(res);
-    res.json.mockReturnValue(res);
-    return res;
-};
+type FakeRes = { statusCode?: number; body?: unknown; status(code: number): FakeRes; json(body: unknown): FakeRes };
+
+const fakeRes = (): FakeRes => ({
+    status(code) {
+        this.statusCode = code;
+        return this;
+    },
+    json(body) {
+        this.body = body;
+        return this;
+    },
+});
 
 const fakeReq = (user?: Partial<Express.User>) =>
     ({ isAuthenticated: () => user !== undefined, user }) as unknown as Request;
 
-let res: ReturnType<typeof fakeRes>;
-let next: NextFunction;
+let res: FakeRes;
+let nextCalls: unknown[][];
+const next: NextFunction = (...args: unknown[]) => {
+    nextCalls.push(args);
+};
 
 beforeEach(() => {
     res = fakeRes();
-    next = vi.fn();
+    nextCalls = [];
 });
 
 describe("requireAuthenticated (unit)", () => {
@@ -43,23 +52,23 @@ describe("requireAuthenticated (unit)", () => {
         // Why: api.md - the password change requires authentication
         requireAuthenticated(fakeReq(), res as unknown as Response, next);
 
-        expect(res.status).toHaveBeenCalledWith(401);
-        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 401, name: "UnauthorizedError" }));
-        expect(next).not.toHaveBeenCalled();
+        expect(res.statusCode).toBe(401);
+        expect(res.body).toEqual(expect.objectContaining({ code: 401, name: "UnauthorizedError" }));
+        expect(nextCalls).toEqual([]);
     });
 
     it("lets through an account that must change the password", () => {
         // Why: api.md - allowed even while must_change_password is true
         requireAuthenticated(fakeReq({ id: 7, role: "hiker", must_change_password: true }), res as unknown as Response, next);
 
-        expect(next).toHaveBeenCalledExactlyOnceWith();
-        expect(res.status).not.toHaveBeenCalled();
+        expect(nextCalls).toEqual([[]]);
+        expect(res.statusCode).toBeUndefined();
     });
 
     it("lets through an account that does not have to change the password", () => {
         requireAuthenticated(fakeReq({ id: 7, role: "warden", must_change_password: false }), res as unknown as Response, next);
 
-        expect(next).toHaveBeenCalledTimes(1);
+        expect(nextCalls).toEqual([[]]);
     });
 });
 
@@ -70,32 +79,32 @@ describe("requireRole: must_change_password (unit)", () => {
             // Why: api.md - every other route answers 403 ("Password change required") until the change
             requireRole(role)(fakeReq({ id: 7, role, must_change_password: true }), res as unknown as Response, next);
 
-            expect(res.status).toHaveBeenCalledWith(403);
-            expect(res.json).toHaveBeenCalledWith({ code: 403, name: "ForbiddenError", message: "Password change required" });
-            expect(next).not.toHaveBeenCalled();
+            expect(res.statusCode).toBe(403);
+            expect(res.body).toEqual({ code: 403, name: "ForbiddenError", message: "Password change required" });
+            expect(nextCalls).toEqual([]);
         });
 
     it("lets through the same account once the flag is false", () => {
         requireRole("hiker")(fakeReq({ id: 7, role: "hiker", must_change_password: false }), res as unknown as Response, next);
 
-        expect(next).toHaveBeenCalledTimes(1);
-        expect(res.status).not.toHaveBeenCalled();
+        expect(nextCalls).toEqual([[]]);
+        expect(res.statusCode).toBeUndefined();
     });
 
     it("answers 403 to an account with another role that must change the password", () => {
         // Why: blocked either way; only the status is part of the contract here
         requireRole("employee", "warden")(fakeReq({ id: 7, role: "hiker", must_change_password: true }), res as unknown as Response, next);
 
-        expect(res.status).toHaveBeenCalledWith(403);
-        expect(next).not.toHaveBeenCalled();
+        expect(res.statusCode).toBe(403);
+        expect(nextCalls).toEqual([]);
     });
 
     it("still answers 401, not 403, to a visitor", () => {
         // Why: api.md - 401 if not authenticated
         requireRole("hiker")(fakeReq(), res as unknown as Response, next);
 
-        expect(res.status).toHaveBeenCalledWith(401);
-        expect(next).not.toHaveBeenCalled();
+        expect(res.statusCode).toBe(401);
+        expect(nextCalls).toEqual([]);
     });
 });
 

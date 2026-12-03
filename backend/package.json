@@ -9,7 +9,7 @@
     "start": "node --env-file-if-exists=../.env dist/index.js",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --coverage",
     "test:watch": "vitest"
   },
   "keywords": [],

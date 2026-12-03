@@ -11,6 +11,7 @@ export interface Slot {
   duration: number;
   total_seats: number;
   available_seats: number;
+   menu: string | null;
 }
 
 // POST /reservations response
@@ -26,6 +27,7 @@ export interface Reservation {
   partySize: number;
   seatings: Seating[];
   requirements?: Requirement[];
+    menu?: string | null;
 }
 
 export interface Requirement {

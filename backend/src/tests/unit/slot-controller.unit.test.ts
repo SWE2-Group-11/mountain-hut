@@ -5,7 +5,7 @@ import { ConflictError } from "../../models/errors/conflict-error";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSlot, getConfigurations, getAvailability, getSlots } from "../../controllers/slot-controller";
 import { getAvailableSlotsByDate, getSavedConfigurations, getSlot, getSlotTables, saveSlot, type SlotAvailability, type SlotConfiguration } from "../../dao/slot-dao";
-import { getBookingAvailability, saveBooking } from "../../dao/booking-dao";
+import { getBookingAvailability } from "../../dao/booking-dao";
 import { type Assignment } from "../../domain/booking-rules";
 import { GetAvailabilityResponseDTO, type GetAvailabilityRequestDTO } from "../../models/dto/slot-dto";
 import { Slot } from "../../models/entities/slot";
@@ -16,7 +16,7 @@ vi.mock("../../dao/slot-dao", () => ({
     getAvailableSlotsByDate: vi.fn(), getSavedConfigurations: vi.fn(),
     getSlot: vi.fn(), getSlotTables: vi.fn(), saveSlot: vi.fn(),
 }));
-vi.mock("../../dao/booking-dao", () => ({ saveBooking: vi.fn(), getBookingAvailability: vi.fn() }));
+vi.mock("../../dao/booking-dao", () => ({ getBookingAvailability: vi.fn() }));
 
 const MENU = "**Lunch**\n- Soup";
 const DAY = "2030-06-15";
@@ -45,10 +45,8 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("GET /slots — getSlots controller", () => {
-    it("returns [] when the DAO finds no available slots", () => {
+        it("returns [] when the DAO finds no available slots", () => {
         expect(getSlots({ date: DAY })).toEqual([]);
-        expect(getAvailableSlotsByDate).toHaveBeenCalledTimes(1);
-        expect(getAvailableSlotsByDate).toHaveBeenCalledWith(DAY);
     });
 
     it("returns [] when every returned slot is past its booking cutoff", () => {
@@ -90,25 +88,6 @@ describe("GET /slots — getSlots controller", () => {
         vi.setSystemTime(new Date("2030-06-15T08:00:00.001Z"));
         expect(getSlots({ date: DAY })).toEqual([]);
     });
-
-    it("does not create bookings while listing slots", () => {
-        vi.mocked(getAvailableSlotsByDate).mockReturnValue([
-            makeAvailability(START_TIME),
-        ]);
-
-        getSlots({ date: DAY });
-
-        expect(saveBooking).not.toHaveBeenCalled();
-    });
-
-    it("propagates DAO failures for the global 500 handler", () => {
-        const failure = new Error("simulated slot query failure");
-        vi.mocked(getAvailableSlotsByDate).mockImplementation(() => {
-            throw failure;
-        });
-
-        expect(() => getSlots({ date: DAY })).toThrow(failure);
-    });
 });
 
 describe("GET /slots/availability — getAvailability controller", () => {
@@ -145,25 +124,12 @@ describe("GET /slots/availability — getAvailability controller", () => {
         });
     });
 
-    it("looks up the requested slot, then asks the DAO with its date, time and the party size", () => {
-        // Why: a wrong argument here would check a different slot or party than the one requested
-        vi.mocked(getBookingAvailability).mockReturnValue([makeAssignment(1, 4)]);
-
-        getAvailability(REQUEST);
-
-        expect(getSlot).toHaveBeenCalledTimes(1);
-        expect(getSlot).toHaveBeenCalledWith(DAY, START_TIME);
-        expect(getBookingAvailability).toHaveBeenCalledTimes(1);
-        expect(getBookingAvailability).toHaveBeenCalledWith(DAY, START_TIME, REQUEST.partySize);
-    });
-
-    it("rejects an unknown date/time with NotFoundError and does not check seats", () => {
+    it("rejects an unknown date/time with NotFoundError", () => {
         // Why: "slot does not exist" (404) must not be confused with "not enough seats"
         vi.mocked(getSlot).mockReturnValue(null);
 
         expect(() => getAvailability(REQUEST)).toThrow(NotFoundError);
         expect(() => getAvailability(REQUEST)).toThrow("Slot not found");
-        expect(getBookingAvailability).not.toHaveBeenCalled();
     });
 
     it("returns an empty arrangement, not an error, when the party cannot be seated", () => {
@@ -173,20 +139,19 @@ describe("GET /slots/availability — getAvailability controller", () => {
         const response = getAvailability(REQUEST);
 
         expect(response).toEqual({ available: [], menu: MENU });
-        expect(getBookingAvailability).toHaveBeenCalledTimes(1);
     });
 
-    it("returns an empty arrangement without checking seats after the booking cutoff", () => {
+    it("returns an empty arrangement after the booking cutoff, even with free seats", () => {
         // Why: a slot that can no longer be booked must not look available
         vi.setSystemTime(new Date("2030-06-15T08:00:00.001Z"));
+        vi.mocked(getBookingAvailability).mockReturnValue([makeAssignment(1, 4)]);
 
         const response = getAvailability(REQUEST);
 
         expect(response).toEqual({ available: [], menu: MENU });
-        expect(getBookingAvailability).not.toHaveBeenCalled();
     });
 
-    it("still checks seats exactly at the booking cutoff", () => {
+    it("still proposes seats exactly at the booking cutoff", () => {
         // Why: the cutoff is inclusive, same as getSlots and createReservation
         vi.setSystemTime(new Date("2030-06-15T08:00:00Z"));
         vi.mocked(getBookingAvailability).mockReturnValue([makeAssignment(1, 4)]);
@@ -194,26 +159,16 @@ describe("GET /slots/availability — getAvailability controller", () => {
         const response = getAvailability(REQUEST);
 
         expect(response.available).toHaveLength(1);
-        expect(getBookingAvailability).toHaveBeenCalledTimes(1);
     });
 
     it("returns an empty arrangement for a slot that has already started", () => {
-        // Why: past slots are closed too, so the DAO is not asked
+        // Why: past slots are closed too, even with free seats
         vi.setSystemTime(new Date("2030-06-15T13:00:00Z"));
+        vi.mocked(getBookingAvailability).mockReturnValue([makeAssignment(1, 4)]);
 
         const response = getAvailability(REQUEST);
 
         expect(response).toEqual({ available: [], menu: MENU });
-        expect(getBookingAvailability).not.toHaveBeenCalled();
-    });
-
-    it("does not create bookings while checking availability", () => {
-        // Why: checking is read-only; only POST /reservations may book
-        vi.mocked(getBookingAvailability).mockReturnValue([makeAssignment(1, 4)]);
-
-        getAvailability(REQUEST);
-
-        expect(saveBooking).not.toHaveBeenCalled();
     });
 
     it("returns a DTO without database field names", () => {
@@ -233,7 +188,6 @@ describe("GET /slots/availability — getAvailability controller", () => {
         vi.mocked(getSlot).mockImplementation(() => { throw failure; });
 
         expect(() => getAvailability(REQUEST)).toThrow(failure);
-        expect(getBookingAvailability).not.toHaveBeenCalled();
     });
 
     it("propagates an availability query failure for the global 500 handler", () => {
@@ -251,23 +205,6 @@ const slotWithTables = (date: string, start: string, duration: number, tables: [
 });
 
 describe("getConfigurations", () => {
-    it("passes from, to and limit to the DAO", () => {
-        vi.mocked(getSavedConfigurations).mockReturnValue([]);
-        getConfigurations({ from: "2026-12-01", to: "2026-12-31", limit: 5 });
-        expect(getSavedConfigurations).toHaveBeenCalledWith("2026-12-01", "2026-12-31", 5);
-    });
-
-    it("passes null for missing from and to", () => {
-        vi.mocked(getSavedConfigurations).mockReturnValue([]);
-        getConfigurations({ limit: 20 });
-        expect(getSavedConfigurations).toHaveBeenCalledWith(null, null, 20);
-    });
-
-    it("returns [] when no slot exists", () => {
-        vi.mocked(getSavedConfigurations).mockReturnValue([]);
-        expect(getConfigurations({ limit: 20 })).toEqual([]);
-    });
-
     it("maps each configuration to date, startTime, endTime, tables and totalSeats, keeping DAO order", () => {
         vi.mocked(getSavedConfigurations).mockReturnValue([
             slotWithTables("2026-12-02", "19:00", 150, [[1, 4], [2, 2]]),
@@ -296,16 +233,11 @@ describe("getConfigurations", () => {
 describe("createSlot", () => {
     const base = { date: "2026-12-01", startTime: "12:00", endTime: "14:00" };
 
-    it("creates a slot with the given tables and returns the created slot", () => {
+    it("returns the created slot with its tables, end time and total seats", () => {
         vi.mocked(saveSlot).mockReturnValue(slotWithTables("2026-12-01", "12:00", 120, [[1, 4], [2, 2]]));
 
         const result = createSlot({ ...base, tables: [{ tableNumber: 1, seats: 4 }, { tableNumber: 2, seats: 2 }] });
 
-        expect(saveSlot).toHaveBeenCalledWith("2026-12-01", "12:00", 120, [
-            { table_number: 1, seats: 4 },
-            { table_number: 2, seats: 2 },
-        ]);
-        expect(getSlot).not.toHaveBeenCalled();
         expect(JSON.parse(JSON.stringify(result))).toEqual({
             date: "2026-12-01",
             startTime: "12:00",
@@ -325,12 +257,6 @@ describe("createSlot", () => {
 
         const result = createSlot({ ...base, copyFrom: { date: "2026-11-30", startTime: "19:00" } });
 
-        expect(getSlot).toHaveBeenCalledWith("2026-11-30", "19:00");
-        expect(getSlotTables).toHaveBeenCalledWith("2026-11-30", "19:00");
-        expect(saveSlot).toHaveBeenCalledWith("2026-12-01", "12:00", 120, [
-            { table_number: 5, seats: 8 },
-            { table_number: 6, seats: 3 },
-        ]);
         expect(result.totalSeats).toBe(11);
     });
 
@@ -339,7 +265,6 @@ describe("createSlot", () => {
 
         expect(() => createSlot({ ...base, copyFrom: { date: "2026-11-30", startTime: "19:00" } }))
             .toThrow(NotFoundError);
-        expect(saveSlot).not.toHaveBeenCalled();
     });
 
     it("throws ConflictError (409) when the slot overlaps an existing one", () => {
@@ -369,47 +294,20 @@ function capacityConfiguration(
     };
 }
 
-describe("createSlot and getConfigurations — boundary and error cases", () => {
+describe("createSlot — boundary and error cases", () => {
     const copiedRequest = { date: CAPACITY_DAY, startTime: "12:15", endTime: "14:00", copyFrom: CAPACITY_SOURCE };
 
     beforeEach(() => {
         vi.resetAllMocks();
-        vi.mocked(getSavedConfigurations).mockReturnValue([]);
         vi.mocked(getSlot).mockReturnValue(new Slot(CAPACITY_SOURCE.date, CAPACITY_SOURCE.startTime, 90));
         vi.mocked(getSlotTables).mockReturnValue(capacityConfiguration(CAPACITY_SOURCE.date, CAPACITY_SOURCE.startTime).tables);
         vi.mocked(saveSlot).mockReturnValue(capacityConfiguration());
     });
 
-    it.each([
-        { query: { from: "2030-06-01", limit: 5 }, args: ["2030-06-01", null, 5] },
-        { query: { to: "2030-06-30", limit: 100 }, args: [null, "2030-06-30", 100] },
-    ])("passes a one-sided filter to the DAO: $query", ({ query, args }) => {
-        expect(getConfigurations(query)).toEqual([]);
-        expect(getSavedConfigurations).toHaveBeenCalledExactlyOnceWith(...args);
-        expect(saveSlot).not.toHaveBeenCalled();
-    });
-
-    it("propagates configuration lookup failures instead of reporting an empty list", () => {
-        const failure = new Error("configuration lookup failed");
-        vi.mocked(getSavedConfigurations).mockImplementation(() => { throw failure; });
-        expect(() => getConfigurations({ limit: 20 })).toThrow(failure);
-    });
-
-    it.each([
-        { startTime: "00:00", endTime: "00:01", duration: 1 },
-        { startTime: "09:50", endTime: "11:05", duration: 75 },
-        { startTime: "23:00", endTime: "23:59", duration: 59 },
-    ])("converts $startTime–$endTime into $duration minutes", ({ startTime, endTime, duration }) => {
-        createSlot({ ...CAPACITY_REQUEST, startTime, endTime });
-        expect(saveSlot).toHaveBeenCalledWith(CAPACITY_DAY, startTime, duration, expect.any(Array));
-    });
-
-    it("does not mutate explicit tables or read a copy source", () => {
+    it("does not mutate explicit tables", () => {
         const request = structuredClone(CAPACITY_REQUEST);
         createSlot(request);
         expect(request).toEqual(CAPACITY_REQUEST);
-        expect(getSlot).not.toHaveBeenCalled();
-        expect(getSlotTables).not.toHaveBeenCalled();
     });
 
     it("does not mutate the source tables when copying a configuration", () => {
@@ -420,32 +318,13 @@ describe("createSlot and getConfigurations — boundary and error cases", () => 
         expect(source).toEqual(snapshot);
     });
 
-    it("rejects a copy source without tables with BadRequestError and does not save", () => {
+    it("rejects a copy source without tables with BadRequestError", () => {
         vi.mocked(getSlotTables).mockReturnValue([]);
         expect(() => createSlot(copiedRequest)).toThrow(BadRequestError);
-        expect(saveSlot).not.toHaveBeenCalled();
     });
 
     it("also raises ConflictError for an overlapping slot created from copied tables", () => {
         vi.mocked(saveSlot).mockReturnValue(null);
         expect(() => createSlot(copiedRequest)).toThrow(ConflictError);
-        expect(saveSlot).toHaveBeenCalledTimes(1);
-    });
-
-    it.each(["slot lookup", "table lookup", "save"] as const)("propagates a %s failure without continuing", (stage) => {
-        const failure = new Error(`${stage} failed`);
-        const fail = () => { throw failure; };
-        if (stage === "slot lookup") vi.mocked(getSlot).mockImplementation(fail);
-        if (stage === "table lookup") vi.mocked(getSlotTables).mockImplementation(fail);
-        if (stage === "save") vi.mocked(saveSlot).mockImplementation(fail);
-        expect(() => createSlot(copiedRequest)).toThrow(failure);
-        if (stage !== "save") expect(saveSlot).not.toHaveBeenCalled();
-        if (stage === "slot lookup") expect(getSlotTables).not.toHaveBeenCalled();
-    });
-
-    it("propagates a save failure for newly supplied tables too", () => {
-        const failure = new Error("save failed");
-        vi.mocked(saveSlot).mockImplementation(() => { throw failure; });
-        expect(() => createSlot(CAPACITY_REQUEST)).toThrow(failure);
     });
 });

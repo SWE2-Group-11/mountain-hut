@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { validateParams } from "../../services/middleware-service";
@@ -12,38 +12,43 @@ function makeContext(reservationId: string) {
         params: { reservationId },
     } as unknown as Request;
 
+    // Plain fake: the middleware's output is what it writes to res and whether it reaches next
     const res = {
-        status: vi.fn().mockReturnThis(),
-        json: vi.fn().mockReturnThis(),
-    } as unknown as Response;
+        statusCode: undefined as number | undefined,
+        body: undefined as unknown,
+        status(code: number) { this.statusCode = code; return this; },
+        json(body: unknown) { this.body = body; return this; },
+    };
+    const reached = { next: false };
+    const next = () => { reached.next = true; };
 
-    return { req, res, next: vi.fn() };
+    return { req, res, rawRes: res as unknown as Response, next, reached };
 }
 
 describe("validateParams", () => {
-    it("stores parsed data, preserves raw params and calls next once", () => {
-        const { req, res, next } = makeContext("42");
+    it("stores parsed data, preserves raw params and continues to the handler", () => {
+        const { req, res, rawRes, next, reached } = makeContext("42");
         const rawParams = req.params;
 
-        validateParams(schema)(req, res, next);
+        validateParams(schema)(req, rawRes, next);
 
         expect(req.parsedParams).toEqual({ reservationId: 42 });
 
         expect(req.params).toBe(rawParams);
         expect(req.params).toEqual({ reservationId: "42" });
 
-        expect(next).toHaveBeenCalledExactlyOnceWith();
-        expect(res.status).not.toHaveBeenCalled();
-        expect(res.json).not.toHaveBeenCalled();
+        expect(reached.next).toBe(true);
+        expect(res.statusCode).toBeUndefined();
+        expect(res.body).toBeUndefined();
     });
 
-    it("answers 400 without calling next when validation fails", () => {
-        const { req, res, next } = makeContext("invalid");
+    it("answers 400 without reaching the handler when validation fails", () => {
+        const { req, res, rawRes, next, reached } = makeContext("invalid");
 
-        validateParams(schema)(req, res, next);
+        validateParams(schema)(req, rawRes, next);
 
-        expect(res.status).toHaveBeenCalledExactlyOnceWith(400);
-        expect(res.json).toHaveBeenCalledExactlyOnceWith(
+        expect(res.statusCode).toBe(400);
+        expect(res.body).toEqual(
             expect.objectContaining({
                 code: 400,
                 name: "BadRequestError",
@@ -52,6 +57,6 @@ describe("validateParams", () => {
         );
 
         expect(req.parsedParams).toBeUndefined();
-        expect(next).not.toHaveBeenCalled();
+        expect(reached.next).toBe(false);
     });
 });
