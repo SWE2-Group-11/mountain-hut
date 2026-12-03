@@ -227,18 +227,18 @@ describe("Book a table - integration", () => {
         });
 
         describe("successful booking (201)", () => {
-            it("returns the booking with the assigned seats and the slot menu", async () => {
-                const res = await mario.post(RESERVATIONS_URL).send(book("13:00", 2));
+            it("returns the assigned seats and the menu of the booked slot when other slots have a different menu", async () => {
+                const res = await laura.post(RESERVATIONS_URL).send(book("19:30", 2));
 
                 expect(res.status).toBe(201);
                 expect(res.body).toEqual({
                     id: expect.any(Number),
                     date: tomorrow,
-                    slot: "13:00",
+                    slot: "19:30",
                     partySize: 2,
                     seatings: [{ table_number: 4, assigned_seats: 2 }], // smallest table that fits
                     requirements: [],
-                    menu: ALPINE_MENU,
+                    menu: DINNER_MENU,
                 });
             });
 

@@ -20,7 +20,7 @@ const errorMessage = (err: unknown): string => {
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Your session has expired. Please log in again.';
     if (err.status === 403) return 'Only hikers can register a hike.';
-    if (err.status === 400) return err.message;
+    if (err.status === 400 || err.status === 409) return err.message;
   }
   return 'Something went wrong. Please try again.';
 };
