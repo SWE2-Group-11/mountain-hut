@@ -1,4 +1,5 @@
 import {z} from "zod";
+import type { HikeStatus } from "../../domain/hike-rules";
 
 const UtcDateTimeSchema = z.iso.datetime({ precision: 0});
 
@@ -73,3 +74,8 @@ export type HikeIdParamsDTO = z.infer<typeof HikeIdParamsSchema>;
 
 // Same shape as a registered hike: completedAt tells whether it was completed or cancelled
 export type CompleteHikeResponseDTO = RegisterHikeResponseDTO;
+
+// A hike of the hiker with its current state, derived from its times
+export type HikeResponseDTO = RegisterHikeResponseDTO & {
+    status: HikeStatus,
+};
