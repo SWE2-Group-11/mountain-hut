@@ -37,8 +37,15 @@ export function useActiveHikes() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [now, setNow] = useState(() => new Date());
   const alive = useRef(true);
+  // Only the answer of the latest request counts: an older request that ends last must not bring back an old list
+  const latest = useRef(0);
+  const inFlight = useRef(false);
 
   const load = useCallback(async (mode: LoadMode) => {
+    // The silent refresh does not start while another request is still running
+    if (mode === 'auto' && inFlight.current) return;
+    const mine = ++latest.current;
+    inFlight.current = true;
     if (mode === 'initial') {
       setLoading(true);
       setError(null);
@@ -48,14 +55,14 @@ export function useActiveHikes() {
     const replacesPage = mode === 'first' || mode === 'initial';
     try {
       const [data] = await Promise.all([fetchActiveHikes(), mode === 'manual' ? wait(MIN_REFRESH_VISIBLE_MS) : undefined]);
-      if (!alive.current) return;
+      if (!alive.current || mine !== latest.current) return;
       setHikes(data);
       setError(null);
       setStale(false);
       setUpdatedAt(new Date());
       setNow(new Date());
     } catch (err) {
-      if (!alive.current) return;
+      if (!alive.current || mine !== latest.current) return;
       if (replacesPage) {
         setHikes([]);
         setError(errorText(err));
@@ -63,9 +70,11 @@ export function useActiveHikes() {
         setStale(true);
       }
     } finally {
-      if (alive.current) {
-        if (replacesPage) setLoading(false);
-        if (mode === 'manual') setRefreshing(false);
+      // The latest request ends the waiting states, whatever mode started them
+      if (alive.current && mine === latest.current) {
+        inFlight.current = false;
+        setLoading(false);
+        setRefreshing(false);
       }
     }
   }, []);
