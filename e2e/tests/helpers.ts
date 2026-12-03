@@ -21,7 +21,9 @@ import { test as base, expect, type APIRequestContext, type Locator, type Page }
 //  +120 cancel-booking
 //  +140, +141 change-booking
 //  +148..+328 (weeks +22..+46, Monday to Sunday) repeat-weekly-schedule
+//  +340..+354 define-menu
 //  +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
+//  +401 define-menu: the furthest day with a menu, so it is first among the previous menus
 //
 // Tomorrow and the day after hold the seeded slots (backend/src/tests/fixtures/seed.sql): read them,
 // never book them or add slots to them.
