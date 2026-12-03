@@ -1,25 +1,18 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { API, EMPLOYEE, WARDEN, createSlot, dayFromToday, expect, loginAs, test } from './helpers';
 
 // User story MH-10 - Define menus.
 // An employee or the warden writes the menu of each slot (bold, italic, lists and sub items), can reuse
 // the menu of another slot as a draft, and can change or remove it until the slot starts.
 //
-// The backend runs on one in-memory database for the whole run (see playwright.config.ts), so the
-// specs share it. To stay independent, these tests work on their own days:
-//   today + 140: four slots 12:00, 13:00, 14:00 and 20:00 (each test starts with no menu on any of them)
-//   today + 141: no slot at all, for the empty day
-//   today + 142: one slot 12:00, the same time as a slot of today + 140 (to change day while a save is pending)
-// "Today" is the day at the hut (Europe/Rome), like on the page, whatever the time zone of the machine.
-// Slots are created once and menus are reset before every test, so a retried test finds the same data.
-
-const API = 'http://localhost:3000/api/v1';
-const PASSWORD = 'password';
-const MARIO = 'mario@mountainhut.test';
-const EMPLOYEE = 'employee@mountainhut.test';
-const WARDEN = 'warden@mountainhut.test';
+// Every test creates the slots it needs, on a day of its own among +340..+354, and reads or changes
+// only those, so the tests can run at the same time (see tests/helpers.ts). The reuse test also puts the
+// menu to copy on +401, the furthest day of the suite: the page lists the latest slot first, so that
+// menu is always among the previous menus it shows.
+// "Today" in the tests that depend on it is the day at the hut (Europe/Rome), like on the page.
 
 /** YYYY-MM-DD of today + n days at the hut, as the Menus page counts them. */
-const dayFromToday = (n: number): string => {
+const hutDayFromToday = (n: number): string => {
   const today = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Rome',
     year: 'numeric',
@@ -30,52 +23,30 @@ const dayFromToday = (n: number): string => {
   return new Date(Date.UTC(year, month - 1, day + n)).toISOString().slice(0, 10);
 };
 
-const OWN_DAY = dayFromToday(135);
-const EMPTY_DAY = dayFromToday(136);
-const SECOND_DAY = dayFromToday(137);
-const SLOTS = [
-  ['12:00', '13:00'],
-  ['13:00', '14:00'],
-  ['14:00', '15:00'],
-  ['20:00', '21:00'],
-] as const;
-
 const LUNCH = '**Lunch**\n- Soup\n  - barley';
 const OTHER = '**Other**\n- Cheese';
 const REUSE = '**Reuse me**\n- One\n- Two';
 
-let staff: APIRequestContext;
-
-/** Logs in a separate API session (no browser), used only to prepare and check the test data. */
-const apiLogin = async (api: APIRequestContext, email: string) => {
-  const response = await api.post(`${API}/session`, { data: { email, password: PASSWORD } });
-  expect(response.ok(), `login as ${email}`).toBeTruthy();
+/** Creates one-hour slots on a day, each starting at the given time. */
+const createSlots = async (staff: APIRequestContext, date: string, ...starts: string[]) => {
+  for (const start of starts) await createSlot(staff, date, start);
 };
 
-/** Sets (or, with null, removes) the menu of a slot of OWN_DAY (or of another day), as the server stores it. */
-const setMenu = async (startTime: string, menu: string | null, date = OWN_DAY) => {
+/** Sets (or, with null, removes) the menu of a slot, as the server stores it. */
+const setMenu = async (staff: APIRequestContext, date: string, startTime: string, menu: string | null) => {
   const response = await staff.put(`${API}/slots/menu`, { data: { date, startTime, menu } });
-  expect(response.ok(), `menu of ${startTime}`).toBeTruthy();
+  expect(response.ok(), `menu of ${date} ${startTime}`).toBeTruthy();
 };
 
 /** The menu stored for a slot (the availability answer carries the menu of any slot). */
-const menuOf = async (startTime: string, date = OWN_DAY): Promise<string | null> => {
+const menuOf = async (staff: APIRequestContext, date: string, startTime: string): Promise<string | null> => {
   const response = await staff.get(`${API}/slots/availability?date=${date}&slot=${startTime}&partySize=1`);
   expect(response.ok()).toBeTruthy();
   return (await response.json()).menu;
 };
 
-/** Logs in through the login page, like a user. */
-const login = async (page: Page, email: string) => {
-  await page.goto('/login');
-  await page.getByLabel('Email address').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).not.toHaveURL(/\/login$/);
-};
-
 /** Opens the Menus page on a day (the page opens on today). */
-const openMenus = async (page: Page, day = OWN_DAY) => {
+const openMenus = async (page: Page, day: string) => {
   await page.goto('/staff/menus');
   await expect(page.getByRole('heading', { name: 'Menus', level: 1 })).toBeVisible();
   await page.getByLabel('Day', { exact: true }).fill(day);
@@ -89,43 +60,15 @@ const saveButton = (page: Page) => page.getByRole('button', { name: 'Save menu' 
 const toast = (page: Page, title: string) => page.getByRole('status').filter({ hasText: title });
 const tool = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-// Prepares the days once. A retried test (CI retries once, on the same database) does not create the slots twice.
-test.beforeAll(async ({ playwright }) => {
-  staff = await playwright.request.newContext();
-  await apiLogin(staff, WARDEN);
-  for (const [date, slots] of [
-    [OWN_DAY, SLOTS],
-    [SECOND_DAY, [SLOTS[0]]],
-  ] as const) {
-    const response = await staff.get(`${API}/slots?date=${date}`);
-    const existing = ((await response.json()) as { start_time: string }[]).map((s) => s.start_time);
-    for (const [startTime, endTime] of slots) {
-      if (existing.includes(startTime)) continue;
-      const created = await staff.post(`${API}/slots`, {
-        data: { date, startTime, endTime, tables: [{ tableNumber: 1, seats: 4 }] },
-      });
-      expect(created.status()).toBe(201);
-    }
-  }
-});
-
-test.afterAll(async () => {
-  await staff.dispose();
-});
-
-test.beforeEach(async () => {
-  for (const [startTime] of SLOTS) await setMenu(startTime, null);
-  await setMenu('12:00', null, SECOND_DAY);
-});
-
 test.describe('Define menus - access', () => {
   test('a visitor who is not logged in is sent to sign in', async ({ page }) => {
     await page.goto('/staff/menus');
     await expect(page).toHaveURL(/\/login$/);
   });
 
-  test('a signed-in hiker cannot open the page', async ({ page }) => {
-    await login(page, MARIO);
+  test('a signed-in hiker cannot open the page', async ({ page, newHiker }) => {
+    const hiker = await newHiker();
+    await loginAs(page, hiker.email);
     await page.goto('/staff/menus');
     await expect(page).not.toHaveURL(/\/staff\/menus$/);
     await expect(page.getByRole('heading', { name: 'Menus', level: 1 })).toHaveCount(0);
@@ -136,7 +79,7 @@ test.describe('Define menus - access', () => {
     ['the warden', WARDEN],
   ] as const) {
     test(`${who} opens the page from the staff menu`, async ({ page }) => {
-      await login(page, email);
+      await loginAs(page, email);
       await page.goto('/staff/reserve');
       await page.getByRole('navigation', { name: 'Staff' }).getByRole('link', { name: 'Menus' }).click();
       await expect(page).toHaveURL(/\/staff\/menus$/);
@@ -148,7 +91,7 @@ test.describe('Define menus - access', () => {
     test.use({ viewport: { width: 390, height: 800 } });
 
     test('the staff menu is one button that opens the list of pages', async ({ page }) => {
-      await login(page, EMPLOYEE);
+      await loginAs(page, EMPLOYEE);
       await page.goto('/staff/menus');
       const nav = page.getByRole('navigation', { name: 'Staff' });
 
@@ -169,10 +112,10 @@ test.describe('Define menus - access', () => {
 
 test.describe('Define menus - the day', () => {
   test('the page opens on today and past days cannot be chosen', async ({ page }) => {
-    await login(page, EMPLOYEE);
+    await loginAs(page, EMPLOYEE);
     await page.goto('/staff/menus');
     const day = page.getByLabel('Day', { exact: true });
-    const today = dayFromToday(0);
+    const today = hutDayFromToday(0);
 
     await expect(day).toHaveValue(today);
     await expect(day).toHaveAttribute('min', today);
@@ -180,39 +123,41 @@ test.describe('Define menus - the day', () => {
     await expect(page.getByRole('button', { name: 'Previous day' })).toBeDisabled();
 
     // A past day typed by hand is ignored
-    await day.fill(dayFromToday(-3));
+    await day.fill(hutDayFromToday(-3));
     await expect(day).toHaveValue(today);
   });
 
   test('the next day and the way back to today', async ({ page }) => {
-    await login(page, EMPLOYEE);
+    await loginAs(page, EMPLOYEE);
     await page.goto('/staff/menus');
     const day = page.getByLabel('Day', { exact: true });
 
     await page.getByRole('button', { name: 'Next day' }).click();
-    await expect(day).toHaveValue(dayFromToday(1));
+    await expect(day).toHaveValue(hutDayFromToday(1));
     await expect(page.getByText('Today', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Previous day' })).toBeEnabled();
 
     await page.getByRole('button', { name: 'Back to today' }).click();
-    await expect(day).toHaveValue(dayFromToday(0));
+    await expect(day).toHaveValue(hutDayFromToday(0));
     await expect(page.getByText('Today', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to today' })).toHaveCount(0);
   });
 
   test.describe('on a computer that is already on the next day at the hut', () => {
     // Kiritimati is UTC+14. At 12:00 UTC it is the next day there, while at the hut (Rome) it is still
-    // OWN_DAY, at 13:00 or 14:00: the 12:00 slot has started and the 20:00 slot has not.
+    // the day of the test, at 13:00 or 14:00: the 12:00 slot has started and the 20:00 slot has not.
     test.use({ timezoneId: 'Pacific/Kiritimati' });
 
-    test('the page follows the day of the hut and keeps its upcoming slots reachable', async ({ page }) => {
-      await login(page, EMPLOYEE);
-      await page.clock.setFixedTime(new Date(`${OWN_DAY}T12:00:00Z`));
+    test('the page follows the day of the hut and keeps its upcoming slots reachable', async ({ page, warden }) => {
+      const date = dayFromToday(340);
+      await createSlots(warden, date, '12:00', '20:00');
+      await loginAs(page, EMPLOYEE);
+      await page.clock.setFixedTime(new Date(`${date}T12:00:00Z`));
       await page.goto('/staff/menus');
       const day = page.getByLabel('Day', { exact: true });
 
-      await expect(day).toHaveValue(OWN_DAY);
-      await expect(day).toHaveAttribute('min', OWN_DAY);
+      await expect(day).toHaveValue(date);
+      await expect(day).toHaveAttribute('min', date);
       await expect(page.getByText('Today', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Previous day' })).toBeDisabled();
       await expect(card(page, '12:00', '13:00').getByText('Started', { exact: true })).toBeVisible();
@@ -221,20 +166,23 @@ test.describe('Define menus - the day', () => {
   });
 
   test('a day without slots offers to create them on that day', async ({ page }) => {
-    await login(page, EMPLOYEE);
-    await openMenus(page, EMPTY_DAY);
+    const date = dayFromToday(341);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
 
     await expect(page.getByText('There are no slots on this day')).toBeVisible();
     await page.getByRole('link', { name: 'Create slots' }).click();
 
-    await expect(page).toHaveURL(new RegExp(`/staff/slots\\?date=${EMPTY_DAY}$`));
-    await expect(page.getByLabel('Date', { exact: true })).toHaveValue(EMPTY_DAY);
+    await expect(page).toHaveURL(new RegExp(`/staff/slots\\?date=${date}$`));
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue(date);
   });
 
-  test('a day with slots lists each slot with its menu status', async ({ page }) => {
-    await setMenu('13:00', LUNCH);
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('a day with slots lists each slot with its menu status', async ({ page, warden }) => {
+    const date = dayFromToday(342);
+    await createSlots(warden, date, '12:00', '13:00', '14:00', '20:00');
+    await setMenu(warden, date, '13:00', LUNCH);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
 
     await expect(page.getByRole('listitem').filter({ hasText: /\d\d:\d\d - \d\d:\d\d/ })).toHaveCount(4);
     await expect(card(page, '12:00', '13:00').getByText('No menu', { exact: true })).toBeVisible();
@@ -244,9 +192,11 @@ test.describe('Define menus - the day', () => {
 });
 
 test.describe('Define menus - write and change', () => {
-  test('an employee writes a menu with bold, italic, a list and a sub item', async ({ page }) => {
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('an employee writes a menu with bold, italic, a list and a sub item', async ({ page, warden }) => {
+    const date = dayFromToday(343);
+    await createSlots(warden, date, '12:00', '13:00');
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
     const slot = card(page, '12:00', '13:00');
 
     await slot.getByRole('button', { name: 'Add menu' }).click();
@@ -281,17 +231,19 @@ test.describe('Define menus - write and change', () => {
     await expect(slot.locator('li')).toHaveCount(3);
 
     // The menu is stored as Markdown, only for this slot, and is still there after a reload
-    const stored = await menuOf('12:00');
+    const stored = await menuOf(warden, date, '12:00');
     expect(stored).toMatch(/^\*\*Dinner\*\*/);
     expect(stored).toContain('- Soup\n  - barley\n- *Cake*');
-    expect(await menuOf('13:00')).toBeNull();
-    await openMenus(page);
+    expect(await menuOf(warden, date, '13:00')).toBeNull();
+    await openMenus(page, date);
     await expect(slot.locator('strong')).toHaveText('Dinner');
   });
 
-  test('the warden can write a menu too', async ({ page }) => {
-    await login(page, WARDEN);
-    await openMenus(page);
+  test('the warden can write a menu too', async ({ page, warden }) => {
+    const date = dayFromToday(344);
+    await createSlots(warden, date, '14:00');
+    await loginAs(page, WARDEN);
+    await openMenus(page, date);
     const slot = card(page, '14:00', '15:00');
 
     await slot.getByRole('button', { name: 'Add menu' }).click();
@@ -300,14 +252,16 @@ test.describe('Define menus - write and change', () => {
     await saveButton(page).click();
 
     await expect(toast(page, 'Menu saved')).toBeVisible();
-    expect(await menuOf('14:00')).toBe('Tea and cake');
+    expect(await menuOf(warden, date, '14:00')).toBe('Tea and cake');
   });
 
-  test('an existing menu opens formatted, and saving needs a change', async ({ page }) => {
-    await setMenu('13:00', LUNCH);
-    await setMenu('12:00', OTHER);
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('an existing menu opens formatted, and saving needs a change', async ({ page, warden }) => {
+    const date = dayFromToday(345);
+    await createSlots(warden, date, '12:00', '13:00');
+    await setMenu(warden, date, '13:00', LUNCH);
+    await setMenu(warden, date, '12:00', OTHER);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
     const slot = card(page, '13:00', '14:00');
 
     await slot.getByRole('button', { name: 'Edit menu' }).click();
@@ -324,15 +278,17 @@ test.describe('Define menus - write and change', () => {
 
     await expect(toast(page, 'Menu saved')).toBeVisible();
     await expect(slot).toContainText('barley and rye');
-    expect(await menuOf('13:00')).toContain('barley and rye');
-    expect(await menuOf('12:00')).toBe(OTHER);
+    expect(await menuOf(warden, date, '13:00')).toContain('barley and rye');
+    expect(await menuOf(warden, date, '12:00')).toBe(OTHER);
   });
 
-  test('changing a menu that two slots share changes only that slot', async ({ page }) => {
-    await setMenu('12:00', LUNCH);
-    await setMenu('13:00', LUNCH);
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('changing a menu that two slots share changes only that slot', async ({ page, warden }) => {
+    const date = dayFromToday(346);
+    await createSlots(warden, date, '12:00', '13:00');
+    await setMenu(warden, date, '12:00', LUNCH);
+    await setMenu(warden, date, '13:00', LUNCH);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
 
     await card(page, '13:00', '14:00').getByRole('button', { name: 'Edit menu' }).click();
     await expect(page.getByText(/Other slots that use the same menu are not changed/)).toBeVisible();
@@ -343,13 +299,15 @@ test.describe('Define menus - write and change', () => {
     await expect(toast(page, 'Menu saved')).toBeVisible();
     await expect(card(page, '13:00', '14:00')).toContainText('(changed)');
     await expect(card(page, '12:00', '13:00')).not.toContainText('(changed)');
-    expect(await menuOf('13:00')).toContain('(changed)');
-    expect(await menuOf('12:00')).toBe(LUNCH);
+    expect(await menuOf(warden, date, '13:00')).toContain('(changed)');
+    expect(await menuOf(warden, date, '12:00')).toBe(LUNCH);
   });
 
-  test('Cancel closes the editor and saves nothing', async ({ page }) => {
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('Cancel closes the editor and saves nothing', async ({ page, warden }) => {
+    const date = dayFromToday(347);
+    await createSlots(warden, date, '14:00');
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
     const slot = card(page, '14:00', '15:00');
 
     await slot.getByRole('button', { name: 'Add menu' }).click();
@@ -359,14 +317,19 @@ test.describe('Define menus - write and change', () => {
 
     await expect(editor(page)).toHaveCount(0);
     await expect(slot.getByText('No menu', { exact: true })).toBeVisible();
-    expect(await menuOf('14:00')).toBeNull();
+    expect(await menuOf(warden, date, '14:00')).toBeNull();
   });
 
   test('a save that ends after the day was changed does not touch or close the editor of the new day', async ({
     page,
+    warden,
   }) => {
     // The same time (12:00) exists on two days. The save of the first day is held back while the user
     // moves to the second day and opens its editor; when the answer comes, that editor must stay as it is.
+    const firstDay = dayFromToday(348);
+    const secondDay = dayFromToday(349);
+    await createSlots(warden, firstDay, '12:00');
+    await createSlots(warden, secondDay, '12:00');
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -375,15 +338,15 @@ test.describe('Define menus - write and change', () => {
       if (route.request().method() === 'PUT') await gate;
       await route.continue();
     });
-    await login(page, EMPLOYEE);
-    await openMenus(page, OWN_DAY);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, firstDay);
 
     await card(page, '12:00', '13:00').getByRole('button', { name: 'Add menu' }).click();
     await editor(page).click();
     await page.keyboard.type('First day menu');
     await saveButton(page).click();
 
-    await page.getByLabel('Day', { exact: true }).fill(SECOND_DAY);
+    await page.getByLabel('Day', { exact: true }).fill(secondDay);
     const second = card(page, '12:00', '13:00');
     await second.getByRole('button', { name: 'Add menu' }).click();
     await editor(page).click();
@@ -395,14 +358,16 @@ test.describe('Define menus - write and change', () => {
     // The editor of the second day is still open with its text, and its slot has no menu
     await expect(editor(page)).toContainText('Second day draft');
     await expect(second.getByText('No menu', { exact: true })).toBeVisible();
-    expect(await menuOf('12:00', OWN_DAY)).toBe('First day menu');
-    expect(await menuOf('12:00', SECOND_DAY)).toBeNull();
+    expect(await menuOf(warden, firstDay, '12:00')).toBe('First day menu');
+    expect(await menuOf(warden, secondDay, '12:00')).toBeNull();
   });
 
-  test('only one slot can be edited at a time', async ({ page }) => {
-    await setMenu('13:00', LUNCH);
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('only one slot can be edited at a time', async ({ page, warden }) => {
+    const date = dayFromToday(350);
+    await createSlots(warden, date, '12:00', '13:00', '14:00');
+    await setMenu(warden, date, '13:00', LUNCH);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
 
     await card(page, '12:00', '13:00').getByRole('button', { name: 'Add menu' }).click();
 
@@ -412,10 +377,15 @@ test.describe('Define menus - write and change', () => {
 });
 
 test.describe('Define menus - reuse a previous menu', () => {
-  test('a reused menu is a draft: the slot it came from does not change', async ({ page }) => {
-    await setMenu('12:00', REUSE);
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('a reused menu is a draft: the slot it came from does not change', async ({ page, warden }) => {
+    // The menu to copy is on the furthest day of the suite, so the page lists it first
+    const sourceDay = dayFromToday(401);
+    const date = dayFromToday(351);
+    await createSlots(warden, sourceDay, '12:00');
+    await setMenu(warden, sourceDay, '12:00', REUSE);
+    await createSlots(warden, date, '14:00');
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
     const slot = card(page, '14:00', '15:00');
 
     await slot.getByRole('button', { name: 'Add menu' }).click();
@@ -436,20 +406,23 @@ test.describe('Define menus - reuse a previous menu', () => {
     await saveButton(page).click();
 
     await expect(toast(page, 'Menu saved')).toBeVisible();
-    const copy = await menuOf('14:00');
+    const copy = await menuOf(warden, date, '14:00');
     expect(copy).toContain('Reuse me');
     expect(copy).toContain('Two and Three');
-    expect(await menuOf('12:00')).toBe(REUSE);
+    expect(await menuOf(warden, sourceDay, '12:00')).toBe(REUSE);
+    await openMenus(page, sourceDay);
     await expect(card(page, '12:00', '13:00')).not.toContainText('Three');
   });
 });
 
 test.describe('Define menus - remove', () => {
-  test('Keep menu changes nothing, Yes, remove menu removes only that slot menu', async ({ page }) => {
-    await setMenu('12:00', LUNCH);
-    await setMenu('13:00', OTHER);
-    await login(page, EMPLOYEE);
-    await openMenus(page);
+  test('Keep menu changes nothing, Yes, remove menu removes only that slot menu', async ({ page, warden }) => {
+    const date = dayFromToday(352);
+    await createSlots(warden, date, '12:00', '13:00');
+    await setMenu(warden, date, '12:00', LUNCH);
+    await setMenu(warden, date, '13:00', OTHER);
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
     const slot = card(page, '12:00', '13:00');
     const question = page.getByRole('alertdialog', { name: 'Remove this menu' });
 
@@ -458,7 +431,7 @@ test.describe('Define menus - remove', () => {
     await question.getByRole('button', { name: 'Keep menu' }).click();
     await expect(question).toHaveCount(0);
     await expect(slot.getByText('Menu set', { exact: true })).toBeVisible();
-    expect(await menuOf('12:00')).toBe(LUNCH);
+    expect(await menuOf(warden, date, '12:00')).toBe(LUNCH);
 
     await slot.getByRole('button', { name: 'Remove menu' }).click();
     await question.getByRole('button', { name: 'Yes, remove menu' }).click();
@@ -466,8 +439,8 @@ test.describe('Define menus - remove', () => {
     await expect(toast(page, 'Menu removed')).toBeVisible();
     await expect(slot.getByText('No menu', { exact: true })).toBeVisible();
     await expect(slot.getByRole('button', { name: 'Add menu' })).toBeVisible();
-    expect(await menuOf('12:00')).toBeNull();
-    expect(await menuOf('13:00')).toBe(OTHER);
+    expect(await menuOf(warden, date, '12:00')).toBeNull();
+    expect(await menuOf(warden, date, '13:00')).toBe(OTHER);
   });
 });
 
@@ -475,13 +448,15 @@ test.describe('Define menus - a slot that has started', () => {
   // The page uses the hut time. 14:30 UTC is 15:30 or 16:30 in the hut: the 12:00, 13:00 and 14:00 slots
   // have started, the 20:00 slot has not. The clock is fixed in the browser only (the server keeps the real
   // one: it does not refuse the change, only the page does).
-  test('its menu is shown but can no longer be changed or removed', async ({ page }) => {
-    await setMenu('12:00', LUNCH);
-    await setMenu('14:00', OTHER);
-    await login(page, EMPLOYEE);
-    await page.clock.setFixedTime(new Date(`${OWN_DAY}T14:30:00Z`));
+  test('its menu is shown but can no longer be changed or removed', async ({ page, warden }) => {
+    const date = dayFromToday(353);
+    await createSlots(warden, date, '12:00', '13:00', '14:00', '20:00');
+    await setMenu(warden, date, '12:00', LUNCH);
+    await setMenu(warden, date, '14:00', OTHER);
+    await loginAs(page, EMPLOYEE);
+    await page.clock.setFixedTime(new Date(`${date}T14:30:00Z`));
     await page.goto('/staff/menus');
-    await expect(page.getByLabel('Day', { exact: true })).toHaveValue(OWN_DAY);
+    await expect(page.getByLabel('Day', { exact: true })).toHaveValue(date);
 
     const started = card(page, '12:00', '13:00');
     await expect(started.getByText('Started', { exact: true })).toBeVisible();
@@ -499,13 +474,15 @@ test.describe('Define menus - a slot that has started', () => {
     await expect(later.getByText('No menu', { exact: true })).toBeVisible();
     await expect(later.getByRole('button', { name: 'Add menu' })).toBeEnabled();
 
-    expect(await menuOf('12:00')).toBe(LUNCH);
-    expect(await menuOf('14:00')).toBe(OTHER);
+    expect(await menuOf(warden, date, '12:00')).toBe(LUNCH);
+    expect(await menuOf(warden, date, '14:00')).toBe(OTHER);
   });
 
-  test('a slot that has not started yet is edited as usual on the same day', async ({ page }) => {
-    await login(page, EMPLOYEE);
-    await page.clock.setFixedTime(new Date(`${OWN_DAY}T14:30:00Z`));
+  test('a slot that has not started yet is edited as usual on the same day', async ({ page, warden }) => {
+    const date = dayFromToday(354);
+    await createSlots(warden, date, '20:00');
+    await loginAs(page, EMPLOYEE);
+    await page.clock.setFixedTime(new Date(`${date}T14:30:00Z`));
     await page.goto('/staff/menus');
     const later = card(page, '20:00', '21:00');
 
@@ -515,6 +492,6 @@ test.describe('Define menus - a slot that has started', () => {
     await saveButton(page).click();
 
     await expect(toast(page, 'Menu saved')).toBeVisible();
-    expect(await menuOf('20:00')).toBe('Late dinner');
+    expect(await menuOf(warden, date, '20:00')).toBe('Late dinner');
   });
 });
