@@ -126,20 +126,23 @@ export const RepeatWeekCard: React.FC = () => {
         <StepTitle n={1} icon={<CalendarRange className="w-5 h-5" />}>
           Which week do you want to copy?
         </StepTitle>
-               <div className="grid md:grid-cols-[20rem_1fr] gap-4 items-start">
-          <WeekCalendar
-            label="Week to copy"
-            selected={s.sourceWeek}
-            minWeek={s.sourceMin}
-            maxWeek={s.sourceMax}
-            today={s.todayKey}
-            startMonth={s.sourceWeek}
-            disabled={busy}
-            onPick={s.setSourceWeek}
-          />
+        {/* Stacked until the content area has room for both columns next to the staff sidebar */}
+        <div className="grid xl:grid-cols-[20rem_minmax(0,1fr)] gap-4 items-start">
+          <div className="w-full max-w-sm">
+            <WeekCalendar
+              label="Week to copy"
+              selected={s.sourceWeek}
+              minWeek={s.sourceMin}
+              maxWeek={s.sourceMax}
+              today={s.todayKey}
+              startMonth={s.sourceWeek}
+              disabled={busy}
+              onPick={s.setSourceWeek}
+            />
+          </div>
 
           {/* WHAT IS IN THE CHOSEN WEEK */}
-          <div aria-live="polite" className="rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-4 space-y-3">
+          <div aria-live="polite" className="min-w-0 rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-4 space-y-3">
             <p className="text-sm text-[#1C2826]">
               Week to copy: <span className="font-semibold">{weekLabel(s.sourceWeek)}</span>
               {s.sourceWeekTag && ` (${s.sourceWeekTag.toLowerCase()})`}
@@ -164,7 +167,7 @@ export const RepeatWeekCard: React.FC = () => {
               <div className="space-y-3">
                 <p className="text-sm text-[#1C2826]">
                   <span className="font-semibold">{plural(s.sourceSlots.length, 'slot')}</span> on{' '}
-                  {plural(groupByDay(s.sourceSlots).length, 'day')} will be copied, with their tables and seats. Hover a time to see them.
+                  {plural(groupByDay(s.sourceSlots).length, 'day')} will be copied, with their tables and seats.
                 </p>
                 {/* The whole week, one line per day, so the box keeps about the same height */}
                 <ul className="divide-y divide-[#EFEADF] rounded-xl bg-white border border-[#EFEADF] max-h-[22rem] overflow-y-auto">
@@ -184,10 +187,12 @@ export const RepeatWeekCard: React.FC = () => {
                             {daySlots.map((slot) => (
                               <li
                                 key={slot.startTime}
-                                title={`${plural(slot.tables.length, 'table')} · ${slot.totalSeats} seats in total`}
-                                className="rounded-md bg-[#EAF3EE] px-1.5 py-0.5 text-[11px] font-semibold text-[#1C2826] tabular-nums"
+                                className="rounded-md bg-[#EAF3EE] px-1.5 py-0.5 text-[11px] text-[#1C2826] tabular-nums"
                               >
-                                {slot.startTime} - {slot.endTime}
+                                <span className="font-semibold">{slot.startTime} - {slot.endTime}</span>
+                                <span className="ml-1.5 text-[#5A6865]">
+                                  {plural(slot.tables.length, 'table')} · {plural(slot.totalSeats, 'seat')}
+                                </span>
                               </li>
                             ))}
                           </ul>
