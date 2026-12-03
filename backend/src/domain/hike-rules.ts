@@ -56,3 +56,14 @@ export const occupiedInterval = (hike: HikeTimes): TimeInterval | null => {
  */
 export const intervalsOverlap = (a: TimeInterval, b: TimeInterval): boolean =>
     Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
+
+/**
+ * Tells whether a hike has departed and its end is not confirmed yet (active or overdue):
+ * its real end is unknown until the hiker confirms it.
+ * @param hike The times of the hike.
+ * @param now The current time.
+ */
+export const isInProgress = (hike: HikeTimes, now: Date): boolean => {
+    const status = getHikeStatus(hike, now);
+    return status === "active" || status === "overdue";
+};

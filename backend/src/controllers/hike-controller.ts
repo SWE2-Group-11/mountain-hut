@@ -7,7 +7,7 @@ import {
     saveHike
 } from '../dao/hike-dao';
 import { inTransaction } from '../database/database';
-import { intervalsOverlap, occupiedInterval } from '../domain/hike-rules';
+import { intervalsOverlap, isInProgress, occupiedInterval } from '../domain/hike-rules';
 import type {
     ActiveHikeResponseDTO,
     CompleteHikeResponseDTO,
@@ -35,13 +35,15 @@ import {
  * @param request The validated itinerary and planned times in UTC.
  * @returns The saved hike with its generated ID and a null completion time.
  * @throws BadRequestError if the planned departure is at or before the current time.
- * @throws ConflictError if the hike overlaps the time actually taken by another hike of the hiker (cancelled hikes are ignored).
+ * @throws ConflictError if the hiker has a hike in progress (departed and not confirmed yet),
+ * or if the hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored).
  */
 export const registerHike = (
     hikerId: number,
     request: RegisterHikeRequestDTO
 ): RegisterHikeResponseDTO => {
-    if (Date.parse(request.plannedDepartureAt) <= Date.now())
+    const now = new Date();
+    if (Date.parse(request.plannedDepartureAt) <= now.getTime())
         throw new BadRequestError("Planned departure must be in the future")
 
     const newHike = {
@@ -53,8 +55,14 @@ export const registerHike = (
     };
 
     return inTransaction(() => {
+        const hikes = getHikesByHiker(hikerId);
+
+        // The real end of a hike in progress is unknown: the hiker must confirm it first
+        if (hikes.some((h) => isInProgress(h, now)))
+            throw new ConflictError("Confirm the end of the current hike before registering a new one");
+
         const requested = { start: newHike.planned_departure_at, end: newHike.expected_return_at };
-        const overlaps = getHikesByHiker(hikerId).some((h) => {
+        const overlaps = hikes.some((h) => {
             const interval = occupiedInterval(h);
             return interval !== null && intervalsOverlap(interval, requested);
         });

@@ -16,7 +16,7 @@ import { minutesToTime, timeToMinutes } from './date-service';
 import type { RequirementInput } from '../dao/dietary-requirement-dao';
 import type { HikeResponseDTO, ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
 import type { ActiveHike } from '../models/entities/active_hike';
-import { getHikeStatus } from "../domain/hike-rules";
+import { getHikeStatus } from '../domain/hike-rules';
 
 /**
  * Maps an operational AppError or a generic internal error into an ErrorDTO instance.
