@@ -3,7 +3,17 @@ import { Link, matchPath, NavLink, useLocation, useNavigate } from 'react-router
 import logoImage from '../../assets/logo.jpeg';
 import { useAuth } from '../../features/auth/useAuth';
 import { UserMenu } from './UserMenu';
-import { CalendarClock, CalendarPlus, CalendarRange, ChartNoAxesColumn, ChevronDown, ExternalLink, Search, UtensilsCrossed } from 'lucide-react';
+import {
+  CalendarClock,
+  CalendarPlus,
+  CalendarRange,
+  ChartNoAxesColumn,
+  ChevronDown,
+  ExternalLink,
+  Mountain,
+  Search,
+  UtensilsCrossed,
+} from 'lucide-react';
 
 interface StaffLayoutProps {
   title: string;
@@ -18,6 +28,7 @@ const STAFF_PAGES = [
   { to: '/availability', label: 'Check availability', icon: Search },
   { to: '/staff/menus', label: 'Menus', icon: UtensilsCrossed },
   { to: '/staff/occupancy', label: 'Occupancy', icon: ChartNoAxesColumn },
+  { to: '/staff/hikes', label: 'Active hikes', icon: Mountain },
 ];
 
 const itemClass = (isActive: boolean) =>
