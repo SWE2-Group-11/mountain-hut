@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listPopularHikes, registerHike } from "../../controllers/hike-controller";
-import { getPopularHikes, saveHike } from "../../dao/hike-dao";
+import { getHikesByHiker, getPopularHikes, saveHike } from "../../dao/hike-dao";
+import { inTransaction } from "../../database/database";
 import { type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
 import { Hike } from "../../models/entities/hike";
 import { PopularHike } from "../../models/entities/popular_hike";
 import { BadRequestError } from "../../models/errors/badrequest-error";
 
 // Isolate persistence; keep real response mapping
-vi.mock("../../dao/hike-dao", () => ({ saveHike: vi.fn(), getPopularHikes: vi.fn() }));
+vi.mock("../../dao/hike-dao", () => ({ saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn() }));
+vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 
 const NOW = "2030-06-15T08:00:00Z";
 const HIKER_ID = 7;
@@ -23,6 +25,8 @@ beforeEach(() => {
     vi.resetAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date(NOW));
+    vi.mocked(inTransaction).mockImplementation((callback) => callback());
+    vi.mocked(getHikesByHiker).mockReturnValue([]);
 });
 
 afterEach(() => vi.useRealTimers());

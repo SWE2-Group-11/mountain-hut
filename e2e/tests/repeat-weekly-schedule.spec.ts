@@ -5,8 +5,12 @@ import { API, EMPLOYEE, WARDEN, book, bookingsOf, expect, loginAs, test } from '
 // The employee (or the warden) copies the slots of one week into other weeks; the target weeks
 // are replaced entirely, unless one of them already has bookings, in which case nothing is copied.
 //
-// Each test works on weeks of its own, far in the future (+21..+35 weeks from now); bookings are
-// made by hikers registered in the test.
+// Every test works on weeks of its own, far in the future, so no other test (of this spec or of
+// another) has slots in them; bookings are made by hikers registered in the test:
+//   weeks +22, +31, +32   copy into two weeks
+//   weeks +25, +35, +36   booked target
+//   weeks +37..+46        targets and source picker: the page's clock is moved to week +41, because
+//                         the page counts its weeks ("The next 4 weeks", the past ones) from today
 
 const REPEAT_PAGE = '/staff/slots/repeat';
 const HUT_TIMEZONE = 'Europe/Rome';
@@ -31,6 +35,9 @@ function weekStart(offset: number): string {
   const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
   return addDays(today, offset * 7 - (weekday + 6) % 7);
 }
+
+/** Weeks ahead of the real today that the page's clock is moved by, in the target picker test. */
+const CLOCK_WEEKS = 41;
 
 type SlotInput = {
   date: string;
@@ -69,31 +76,35 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
   test('staff select and clear future targets, excluding the source week, and an empty week cannot be copied', async ({
     page,
   }) => {
+    // The page thinks today is the Monday of week +41 (noon in the hut, so it stays Monday in any time zone
+    // the browser may use): its weeks are the ones this test owns. Only the page's clock moves, not the server's.
+    await page.clock.setFixedTime(new Date(`${weekStart(CLOCK_WEEKS)}T12:00:00+01:00`));
+    const week = (offset: number) => weekStart(CLOCK_WEEKS + offset);
     await loginAs(page, EMPLOYEE);
     await page.goto('/staff/slots');
     await page.getByRole('navigation', { name: 'Staff' }).getByRole('link', { name: 'Copy a week' }).click();
     await expect(page).toHaveURL(/\/staff\/slots\/repeat$/);
     await expect(page.getByRole('heading', { name: 'Repeat a week' })).toBeVisible();
 
-    await sourcePicker(page).selectOption(weekStart(-4));
+    await sourcePicker(page).selectOption(week(-4));
     await expect(page.getByText('This week has no slots', { exact: false })).toBeVisible();
-    await targetWeek(page, weekStart(1)).check();
+    await targetWeek(page, week(1)).check();
     await expect(copyButton(page)).toBeDisabled();
 
     const targets = page.getByRole('group', { name: 'Weeks that will get the schedule' });
-    const nextWeek = weekStart(1);
+    const nextWeek = week(1);
     await sourcePicker(page).selectOption(nextWeek);
 
-    await expect(targetWeek(page, weekStart(0))).toHaveCount(0);
+    await expect(targetWeek(page, week(0))).toHaveCount(0);
     await expect(targetWeek(page, nextWeek)).toBeDisabled();
     await page.getByRole('button', { name: 'The next 4 weeks' }).click();
     await expect(targets.getByRole('checkbox', { checked: true })).toHaveCount(4);
     for (const offset of [2, 3, 4, 5]) {
-      await expect(targetWeek(page, weekStart(offset))).toBeChecked();
+      await expect(targetWeek(page, week(offset))).toBeChecked();
     }
-    await sourcePicker(page).selectOption(weekStart(2));
-    await expect(targetWeek(page, weekStart(2))).not.toBeChecked();
-    await expect(targetWeek(page, weekStart(2))).toBeDisabled();
+    await sourcePicker(page).selectOption(week(2));
+    await expect(targetWeek(page, week(2))).not.toBeChecked();
+    await expect(targetWeek(page, week(2))).toBeDisabled();
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
     await expect(targets.getByRole('checkbox', { checked: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Copy schedule' })).toBeDisabled();
@@ -102,9 +113,9 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
   test('an employee copies multiple days into two future weeks and replaces an unbooked schedule', async ({
     page, newHiker,
   }) => {
-    const source = weekStart(21);
-    const emptyTarget = weekStart(30);
-    const existingTarget = weekStart(31);
+    const source = weekStart(22);
+    const emptyTarget = weekStart(31);
+    const existingTarget = weekStart(32);
     const mondaySlot = {
       date: source, startTime: '11:30', endTime: '13:00',
       tables: [{ tableNumber: 1, seats: 4 }, { tableNumber: 3, seats: 6 }],
@@ -164,9 +175,9 @@ test.describe('Repeat a weekly schedule (MH-09)', () => {
   test('a booked target prevents the entire copy and removing it allows the copy', async ({
     page, newHiker,
   }) => {
-    const source = weekStart(24);
-    const unbookedTarget = weekStart(34);
-    const bookedTarget = weekStart(35);
+    const source = weekStart(25);
+    const unbookedTarget = weekStart(35);
+    const bookedTarget = weekStart(36);
     const sourceSlot = {
       date: addDays(source, 1), startTime: '12:15', endTime: '13:45',
       tables: [{ tableNumber: 3, seats: 7 }],

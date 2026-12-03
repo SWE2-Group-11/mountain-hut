@@ -1,8 +1,11 @@
+import { expect, vi } from "vitest";
+import type TestAgent from "supertest/lib/agent";
 import request from "supertest";
 import { DateTime } from "luxon";
 import { app } from "../app";
 import { db, resetDatabase } from "../database/database";
 import { HUT_TIMEZONE } from "../config/config";
+import { inbox } from "./fake-mail-sender";
 
 export const PASSWORD = "password";
 export const MARIO = "mario@mountainhut.test";
@@ -53,4 +56,16 @@ export const createHikerWithoutBookings = (email: string = NEW_HIKER): void => {
     db.prepare(
         `INSERT INTO hiker (account_id, full_name, mobile_number) VALUES (?, 'New Hiker', '+39 300 000 0000')`
     ).run(lastInsertRowid);
+};
+
+/**
+ * Proves that the requests made before it sent no email: the NEW_HIKER agent books `date` at 13:00
+ * (party of 1), and the inbox must then hold only that confirmation. Emails are sent in request order
+ * (setImmediate is FIFO), so once it has arrived, any earlier email would already be in the inbox.
+ * The 13:00 slot of `date` must have a free seat, and NEW_HIKER no booking in it.
+ */
+export const expectOnlyNextConfirmation = async (newHiker: TestAgent, date: string): Promise<void> => {
+    expect((await newHiker.post("/api/v1/reservations").send({ date, slot: "13:00", partySize: 1 })).status).toBe(201);
+    await vi.waitFor(() => expect(inbox.map((message) => message.to)).toContain(NEW_HIKER));
+    expect(inbox.map((message) => message.to)).toEqual([NEW_HIKER]);
 };

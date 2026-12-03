@@ -14,15 +14,15 @@ Most of the effort goes into integration tests. They run the real backend and a 
 
 | Level | What is tested |
 |---|---|
-| Unit | Business logic and shared utilities inside `backend/src/domain/`, `backend/src/controllers/` and `backend/src/services/` |
+| Unit | Business logic and shared utilities inside `backend/src/domain/`, `backend/src/controllers/` and `backend/src/services/`, along with email delivery in `backend/src/notifications/` |
 | Integration | Routers, including the HTTP layer |
 | E2E | Frontend and backend together |
 
-The frontend has no unit or integration tests: it is tested only through E2E.
+DAOs and DTOs have no tests on their own: coverage will come from integration testing. Similarly the frontend has no unit or integration tests: it is tested only through E2E.
 
 ### Unit tests
 
-Unit tests cover business logic expressed inside `backend/src/domain/` and `backend/src/controllers/`, along shared utilities in `backend/src/services/`. Other layers are skipped because they contain trivial logic that is covered by integration and E2E tests.
+Unit tests cover business logic expressed inside `backend/src/domain/` and `backend/src/controllers/`, along shared utilities in `backend/src/services/` and email delivery in `backend/src/notifications/`. Other layers are skipped because they contain trivial logic that is covered by integration and E2E tests.
 
 Unit tests need to mock collaborators of the unit being tested. They should not test how collaborators are used: no assertion on how many times a collaborator has been called or on its input parameters. Assert only on what the unit returns or throws, to avoid coupling tests with the code itself.
 
@@ -35,8 +35,8 @@ They are the main safety net. One file per feature or component (`<feature/compo
 - Cover every acceptance criterion of the story with at least one test
 - Access: every endpoint is tested with every role (visitor, hiker, employee, warden) in the file of its feature
 - Validation: one test per rule of each field the API defines. A required field gets a test where it is missing, each limit of a range gets its own (for example `password` "required, 8 to 128 characters": missing, 7 characters, 129 characters). Do not test `zod`'s own checks (wrong type, not an object, unknown field stripped).
-- Check results through the API (a follow-up `GET`) when it exposes them. Read the database only for effects no endpoint shows (a password hash, a stored reset token, "nothing was saved after a refused request").
-- An exception is made for external collaborators, such as the mail sender service. Mock `notifications/mail-sender` and assert on the messages it received, including that none was sent.
+- Check results through the API (a follow-up `GET`) when it exposes them. Read the database only for effects no endpoint shows (a password hash, a stored reset token, "nothing was saved after a refused request"). Write to the database directly only to set up data that no endpoint can create (a slot without tables, a booking in a past week); otherwise create it through the API.
+- An exception is made for external collaborators, such as the mail sender service. Mock `notifications/mail-sender` with the shared fake (`vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"))`) and assert on its `inbox`, including that none was sent. To prove that nothing was sent without waiting, trigger a later email that must be sent and check that it is the only one in the inbox (emails go out in request order).
 
 ### E2E tests
 
@@ -47,7 +47,7 @@ One (or more, if needed) spec per story, kept small:
 - UI behaviour that no other test can cover, only when it is part of the story (for example a role that must not see a page).
 
 Not in E2E:
-- validation messages already covered by integration tests;
+- validation done by the server, already covered by integration tests (validation done by the page before sending is covered only by E2E tests, so it is allowed);
 - API-only requests with no browser step;
 - one test per role when the UI does not differ between roles;
 - proving that "nothing happened" by waiting: integration tests check it.
@@ -66,11 +66,16 @@ As a result, functions of the family `.toHaveBeenCalled*()` are heavily discoura
 
 ### Test data and isolation
 
-| Level | Rule |
-|---|---|
-| Unit | No database. Build the input in the test. |
-| Integration | `resetTestDatabase()` before each test; the fixed seed is in `backend/src/tests/fixtures/seed.sql`. Log each role in once per file (`beforeAll`): sessions live in memory and survive the reset. Tests that log out or change a password log in on their own. Fake the clock with `vi.setSystemTime` when a rule depends on the time. |
-| E2E | Each spec works on its own day (today + an offset that no other spec uses). Create data through the API, not the UI. Log in through the API unless login is what the test is about. |
+- **Unit**:
+  - No database.
+  - Build the input in the test.
+- **Integration**:
+  - `resetTestDatabase()` before each test; the fixed seed is in `backend/src/tests/fixtures/seed.sql`.
+  - Log each role in once per file (`beforeAll`): sessions live in memory and survive the reset. Tests that log out or change a password log in on their own.
+  - When a rule depends on the time, fake only the date (`vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime`). Restore it with `vi.useRealTimers()` in `afterEach`.
+- **E2E**:
+  - Create data through the API, not the UI. Log in through the API unless login is what the test is about.
+  - Each spec works on its own days (today + an offset that no other spec uses, listed in `e2e/tests/helpers.ts`). Tests run in parallel also inside a spec, so tests of the same spec use different days or non-overlapping slots. 
 
 ### Time
 
