@@ -24,7 +24,7 @@ export const HikeItem: React.FC<HikeItemProps> = ({ hike, onConfirmed, onOutdate
 
   // Before the departure the same request cancels the hike
   const notStarted = hike.status === 'registered';
-  const { saving, error, confirm } = useConfirmHike(hike, notStarted, onConfirmed, onOutdated);
+  const { saving, error, confirm } = useConfirmHike(hike.id, notStarted, onConfirmed, onOutdated);
   const open = hike.status === 'registered' || hike.status === 'active' || hike.status === 'overdue';
   const badge = STATUS[hike.status];
 
