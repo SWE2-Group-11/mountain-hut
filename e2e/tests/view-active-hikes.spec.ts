@@ -8,13 +8,14 @@ import { API, EMPLOYEE, expect, loginAs, test } from './helpers';
 //
 // Data: the API cannot register a hike that has already left, so the tests read the fixed seed
 // (backend/src/tests/fixtures/seed.sql), whose times are relative to the start of the backend.
-// Seed hike 3 (Laura): read only. Seed hike 1 (Mario) is reserved for the confirm-arrival spec (MH-186).
-// Neither may be confirmed here.
+// Seed hike 3 (Laura, overdue) and seed hike 6 (Elena, in progress): read only. Seed hike 1 (Mario) is
+// reserved for the confirm-arrival spec (MH-186). None of them may be confirmed here.
 // Laura's hike was due back one hour before the backend started, while any hike registered through the
 // API is due back in the future: no other test can put a hike before it. The page shows every hike in
 // progress, so the tests never count the cards.
 
 const LAURA_OVERDUE_HIKE = 3;
+const ELENA_IN_PROGRESS_HIKE = 6;
 
 type ActiveHike = { id: number; plannedDepartureAt: string; expectedReturnAt: string };
 
@@ -47,10 +48,12 @@ const figure = (card: Locator, label: string) =>
   card.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
 
 test.describe('View active hikes', () => {
-  test('an employee opens Active hikes from the staff menu and sees the overdue hike first, with its itinerary, times and contacts', async ({ page, newApi }) => {
+  test('an employee opens Active hikes from the staff menu and sees the hikers out, the overdue one first, with its itinerary, times and contacts', async ({ page, newApi }) => {
     // The staff watch who is out and when they should be back; the late ones come first.
-    // Arrange: the times of the seed hike, which depend on when the backend started
-    const hike = await activeHike(await newApi(EMPLOYEE), LAURA_OVERDUE_HIKE);
+    // Arrange: the times of the seed hikes, which depend on when the backend started
+    const staff = await newApi(EMPLOYEE);
+    const hike = await activeHike(staff, LAURA_OVERDUE_HIKE);
+    const inProgress = await activeHike(staff, ELENA_IN_PROGRESS_HIKE);
     await loginAs(page, EMPLOYEE);
     await page.goto('/staff/reserve');
 
@@ -63,8 +66,13 @@ test.describe('View active hikes', () => {
     await expect(page.getByRole('heading', { name: 'Active hikes', level: 1 })).toBeVisible();
     await expect(menuLink).toHaveAttribute('aria-current', 'page');
 
-    // Assert: the overdue hike is the first card
+    // Assert: the overdue hike is the first card, and a hike still in time is listed after it
     await expect(page.getByRole('listitem', { name: /^Hike of / }).first()).toHaveAccessibleName('Hike of Laura Bianchi');
+    const inTime = hikeCard(page, 'Elena Conti');
+    await expect(inTime).toBeVisible();
+    await expect(inTime.getByText('Punta Udine', { exact: true })).toBeVisible();
+    await expect(figure(inTime, 'Expected back')).toHaveText(shownAtHut(inProgress.expectedReturnAt));
+    await expect(inTime.getByText(/^Back in /)).toBeVisible();
 
     // Assert: its itinerary, in route order
     const card = hikeCard(page, 'Laura Bianchi');

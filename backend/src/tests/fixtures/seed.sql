@@ -91,3 +91,20 @@ INSERT INTO passage_point (hike_id, position, name) VALUES
     (1, 2, 'Chiaretto lake'),
     (3, 1, 'Pian del Re'),
     (3, 2, 'Fiorenza lake');
+
+-- Elena, a hiker with no bookings and one active hike, read by the active hikes tests.
+-- Same password as Mario (copied hash), so the tests can log in as her; her id follows the seed accounts.
+INSERT INTO account (email, password_salt, password_hash)
+    SELECT 'elena.conti@mountainhut.test', password_salt, password_hash FROM account WHERE id = 3;
+INSERT INTO hiker (account_id, full_name, mobile_number, emergency_contact)
+    SELECT id, 'Elena Conti', '+39 345 222 3344', 'Marco Conti, +39 345 999 8877'
+    FROM account WHERE email = 'elena.conti@mountainhut.test';
+
+-- Elena, active: left one hour ago, back in five hours (after Mario's active hike)
+INSERT INTO hike (id, hiker_id, destination, route, planned_departure_at, expected_return_at, completed_at)
+    SELECT 6, id, 'Punta Udine', 'along the Viso lakes path',
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 hours'), NULL
+    FROM account WHERE email = 'elena.conti@mountainhut.test';
+INSERT INTO passage_point (hike_id, position, name) VALUES
+    (6, 1, 'Pian del Re'),
+    (6, 2, 'Lausetto lake');

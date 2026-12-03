@@ -16,8 +16,11 @@ export const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 /** The ErrorDTO body of an error response. */
 export const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
 
+/** Elena, the seed hiker added after the seed accounts (fixtures/seed.sql), with the password of Mario. */
+export const ELENA = "elena.conti@mountainhut.test";
+
 // Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
-// 5 (Mario, cancelled): the fields that do not depend on the clock.
+// 5 (Mario, cancelled), 6 (Elena, active): the fields that do not depend on the clock.
 export const SEED_ACTIVE_HIKE = {
     id: 1,
     destination: "Viso Mozzo",
@@ -48,6 +51,12 @@ export const SEED_CANCELLED_HIKE = {
     route: "along the ridge from the hut",
     passagePoints: [] as string[],
 };
+export const SEED_IN_PROGRESS_HIKE = {
+    id: 6,
+    destination: "Punta Udine",
+    route: "along the Viso lakes path",
+    passagePoints: ["Pian del Re", "Lausetto lake"],
+};
 
 /** An expected list item: the given fields, and the planned times in the UTC format. */
 export const withTimes = <T extends object>(hike: T) => ({
@@ -57,7 +66,7 @@ export const withTimes = <T extends object>(hike: T) => ({
 });
 
 /**
- * Seeds the database and logs in Mario, Laura, the employee and the warden, for a beforeAll.
+ * Seeds the database and logs in Mario, Laura, Elena, the employee and the warden, for a beforeAll.
  * Sessions live in memory and survive the reset before each test; the in-memory database starts
  * empty, so it is seeded here for the accounts to exist.
  */
@@ -66,6 +75,7 @@ export const loginSeedRoles = async () => {
     return {
         mario: await loginAs(MARIO),
         laura: await loginAs(LAURA),
+        elena: await loginAs(ELENA),
         employee: await loginAs(EMPLOYEE),
         warden: await loginAs(WARDEN),
     };
