@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
-import { resetTestDatabase, dayFromToday, loginAs, MARIO, LAURA, EMPLOYEE } from "../helpers";
+import { resetTestDatabase, dayFromToday, loginAs, MARIO, LAURA, EMPLOYEE, WARDEN } from "../helpers";
 
 /*
  * MH-187 Confirm safe arrival (story MH-22) - integration tests.
@@ -20,7 +20,6 @@ const RESERVATIONS_URL = "/api/v1/reservations";
 const SESSION_URL = "/api/v1/session";
 const completionUrl = (hikeId: number | string): string => `/api/v1/hikes/${hikeId}/completion`;
 
-const WARDEN = "warden@mountainhut.test";
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 // Seed hikes 1 (Mario, active), 2 (Laura, registered), 3 (Laura, overdue), 4 (Mario, completed),
@@ -135,7 +134,7 @@ describe("POST /api/v1/hikes/:hikeId/completion", () => {
             await expectStillOpen(mario, ACTIVE_HIKE);
         });
 
-        it("answers 403 to a hiker who must change the password and leaves the hike unchanged", async () => {
+        it("answers 403 to a hiker who must change the password, before looking up the hike", async () => {
             // The account is created by a staff booking in "registered" mode, after the reset that deletes it
             const booking = await employee.post(RESERVATIONS_URL).send({
                 date: tomorrow,
@@ -149,11 +148,11 @@ describe("POST /api/v1/hikes/:hikeId/completion", () => {
             expect(login.status).toBe(201);
             expect(login.body.must_change_password).toBe(true);
 
-            const res = await newHiker.post(completionUrl(ACTIVE_HIKE.id));
+            // The hike does not exist: without the password-change guard the answer would be 404, not 403
+            const res = await newHiker.post(completionUrl(MISSING_HIKE_ID));
 
             expect(res.status).toBe(403);
             expect(res.body).toEqual(errorBody(403));
-            await expectStillOpen(mario, ACTIVE_HIKE);
         });
 
         // The hiker, the only allowed role, is covered by the behaviour tests below with their own hikes.
