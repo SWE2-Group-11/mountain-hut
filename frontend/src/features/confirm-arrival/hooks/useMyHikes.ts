@@ -1,0 +1,45 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { RegisteredHike } from '../../register-hike/types/hike.types';
+import { fetchMyHikes } from '../api/myHikesApi';
+import type { MyHike } from '../types/myHikes.types';
+
+// GET /hikes: the hikes of the logged-in hiker
+export function useMyHikes() {
+  const [hikes, setHikes] = useState<MyHike[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchMyHikes();
+        if (!cancelled) setHikes(data);
+      } catch {
+        if (!cancelled) setError('Could not load your hikes. Please try again.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  // The hike was just confirmed: it is cancelled if that happened before it started
+  const replaceConfirmed = useCallback((updated: RegisteredHike) => {
+    const cancelled =
+      updated.completedAt !== null && new Date(updated.completedAt) < new Date(updated.plannedDepartureAt);
+    setHikes((prev) =>
+      prev.map((h) => (h.id === updated.id ? { ...h, ...updated, status: cancelled ? 'cancelled' : 'completed' } : h)),
+    );
+  }, []);
+
+  return { hikes, loading, error, reload, replaceConfirmed };
+}
