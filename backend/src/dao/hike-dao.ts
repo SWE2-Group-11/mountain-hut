@@ -35,6 +35,8 @@ type ActiveHikeRow = {
     overdue: number;
 };
 
+type ActiveHikesParams = { now: string; returned_before: string | null };
+
 // Groups passage point rows, already ordered by parent and position, into parent id -> names
 const groupNames = <T extends { name: string }>(rows: T[], parentId: (row: T) => number): Map<number, string[]> => {
     const groups = new Map<number, string[]>();
@@ -127,27 +129,34 @@ export const getHikesByHiker = (hiker_id: number): Hike[] => {
 /**
  * Retrieves the hikes in progress of all hikers: departed and not completed yet, overdue ones included.
  * @param now The current time.
+ * @param returned_before If given, only the hikes whose expected return is at or before this time
+ * (e.g. now - 2 hours for the missing hikes); all the hikes in progress if omitted.
  * @returns The active hikes with their passage points in route order and the contacts of their hiker,
  * earliest expected return first, so overdue hikes come first (empty if none).
  */
-export const getActiveHikes = (now: Date): ActiveHike[] => {
-    const params = { now: toTimestamp(now) };
+export const getActiveHikes = (now: Date, returned_before?: Date): ActiveHike[] => {
+    const params: ActiveHikesParams = {
+        now: toTimestamp(now),
+        returned_before: returned_before ? toTimestamp(returned_before) : null,
+    };
 
-    const rows = db.prepare<{ now: string }, ActiveHikeRow>(
+    const rows = db.prepare<ActiveHikesParams, ActiveHikeRow>(
         `SELECT h.id, h.hiker_id, k.full_name AS hiker_name, k.mobile_number AS hiker_mobile_number,
                 k.emergency_contact AS hiker_emergency_contact, h.destination, h.route,
                 h.planned_departure_at, h.expected_return_at, h.expected_return_at < @now AS overdue
          FROM hike h
          JOIN hiker k ON k.account_id = h.hiker_id
          WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
+           AND (@returned_before IS NULL OR h.expected_return_at <= @returned_before)
          ORDER BY h.expected_return_at, h.id`).all(params);
 
     const points = groupNames(
-        db.prepare<{ now: string }, { hike_id: number; name: string }>(
+        db.prepare<ActiveHikesParams, { hike_id: number; name: string }>(
             `SELECT pp.hike_id, pp.name
              FROM passage_point pp
              JOIN hike h ON h.id = pp.hike_id
              WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
+               AND (@returned_before IS NULL OR h.expected_return_at <= @returned_before)
              ORDER BY pp.hike_id, pp.position`).all(params),
         (r) => r.hike_id);
 
