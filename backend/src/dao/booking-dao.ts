@@ -2,6 +2,7 @@ import { db } from "../database/database";
 import { Booking } from "../models/entities/booking";
 import { replaceRequirements, type RequirementInput } from "./dietary-requirement-dao";
 import { SeatedAt } from "../models/entities/seated_at";
+import { TableSeating } from "../models/entities/table_seating";
 import { DietaryRequirement } from "../models/entities/dietary_requirement";
 import { getDietaryRequirementsByBooking } from "./dietary-requirement-dao";
 import { assignSeats, type TableAvailability, type Assignment } from "../domain/booking-rules";
@@ -230,3 +231,30 @@ export const hasBookingInSlot = (hiker_id: number, date: string, start_time: str
  */
 export const deleteBooking = (booking_id: number): boolean =>
     db.prepare("DELETE FROM booking WHERE id = ?").run(booking_id).changes > 0;
+
+/**
+ * Retrieves who sits at each table of a slot: one row per booking and table,
+ * with the name of the hiker or of the temporary hiker.
+ * @param date The day of the slot (YYYY-MM-DD).
+ * @param start_time The start time of the slot (HH:MM).
+ * @returns The seatings ordered by table number and booking id; [] if the slot has no bookings
+ * or does not exist (callers must check that the slot exists with getSlot to answer 404).
+ */
+export const getSlotSeatings = (date: string, start_time: string): TableSeating[] => {
+    const sql = `
+        SELECT sa.table_number, sa.booking_id, sa.assigned_seats, b.hiker_id,
+               COALESCE(h.full_name, t.full_name) AS full_name
+        FROM seated_at sa
+        JOIN booking b              ON b.id = sa.booking_id
+        LEFT JOIN hiker h           ON h.account_id = b.hiker_id
+        LEFT JOIN temporary_hiker t ON t.booking_id = b.id
+        WHERE sa.slot_date = @date AND sa.slot_start_time = @start_time
+        ORDER BY sa.table_number, sa.booking_id`;
+    return db
+        .prepare<{ date: string; start_time: string }, {
+            table_number: number; booking_id: number; assigned_seats: number;
+            hiker_id: number | null; full_name: string;
+        }>(sql)
+        .all({ date, start_time })
+        .map((r) => new TableSeating(r.table_number, r.booking_id, r.assigned_seats, r.hiker_id, r.full_name));
+};
