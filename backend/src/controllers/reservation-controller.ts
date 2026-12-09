@@ -8,6 +8,7 @@ import {
     saveBooking,
     hasBookingInSlot, 
     deleteBooking,
+    getTablesAvailability,
 } from "../dao/booking-dao";
 import { replaceRequirements } from "../dao/dietary-requirement-dao";
 import { inTransaction } from "../database/database";
@@ -26,7 +27,7 @@ import {
     requirementDTOsToInputs,
     reservationToResponseDTO,
 } from "../services/mapper-service";
-import { isBookingOpen, isChangeOpen } from "../domain/booking-rules";
+import { isBookingOpen, isChangeOpen, assignSeats, type Assignment } from "../domain/booking-rules";
 import { BOOKING_CUTOFF_HOURS, HUT_TIMEZONE, CHANGE_BOOKING_CUTOFF_HOURS } from "../config/config";
 import { notifyBookingCreated } from "../notifications/booking-confirmation";
 import { notifyInitialPassword } from "../notifications/initial-password";
@@ -38,6 +39,7 @@ import type {
     CreateStaffReservationResponseDTO,
     SearchStaffHikersRequestDTO,
     StaffHikerDTO,
+    UpdateStaffReservationRequestDTO,
 } from "../models/dto/reservation-dto";
 import {
     searchHikersFilter,
@@ -318,6 +320,133 @@ export const updateReservation = (
 
     // Only after the commit: a refused or rolled back change must not be notified
     void notifyBookingChanged(reservation_id);
+    return response;
+};
+
+/** Resolves the new assignment after releasing the seats held by the reservation. 
+ * @param date The date of the requested slot.
+ * @param start_time The start time of the requested slot.
+ * @param party_size The new party size.
+ * @param requested The requested assignment, if any.
+ * @returns The assignment to be used for the reservation.
+ * @throws BadRequestError if the requested assignment does not match the party size, contains tables not in the slot or uses more tables than necessary.
+ * @throws ConflictError if the requested assignment cannot be satisfied with the available seats.
+ */
+const resolveStaffAssignment = (
+    date: string,
+    start_time: string,
+    party_size: number,
+    requested?: Assignment[]
+): Assignment[] => {
+    const tables = getTablesAvailability(date, start_time);
+    const automatic = assignSeats(tables, party_size);
+
+    if (!automatic) {
+        throw new ConflictError("The requested capacity is no longer available");
+    }
+    if (!requested) return automatic;
+
+    const total = requested.reduce((sum, seating) => sum + seating.assigned_seats, 0);
+    if (total !== party_size) {
+        throw new BadRequestError("The assigned seats must match the party size");
+    }
+
+    const freeSeatsByTable = new Map(
+        tables.map((table) => [table.table_number, table.free_seats])
+    );
+
+    for (const seating of requested) {
+        const freeSeats = freeSeatsByTable.get(seating.table_number);
+
+        if (freeSeats === undefined) {
+            throw new BadRequestError("An assigned table does not belong to the requested slot");
+        }
+        if (seating.assigned_seats > freeSeats) {
+            throw new ConflictError("An assigned table does not have enough free seats");
+        }
+    }
+
+    if (requested.length > automatic.length) {
+        throw new BadRequestError("The party must use as few tables as possible");
+    }
+
+    return requested;
+};
+
+/**
+ * Updates a reservation on behalf of staff before the original slot starts.
+ * The route must check staff permissions and validate the request.
+ * @param reservation_id The ID of the reservation to update.
+ * @param request The request payload containing the new date, slot, party size, dietary requirements and/or seatings.
+ * @returns The updated booking with the tables assigned and the declared requirements.
+ * @throws NotFoundError if the reservation does not exist or the requested slot does not exist.
+ * @throws BadRequestError if the change is attempted after the original slot has started or if the requested slot starts in less than BOOKING_CUTOFF_HOURS hours.
+ * @throws ConflictError if the hiker already has a booking in the requested slot or if the requested capacity is no longer available.
+ */
+export const updateStaffReservation = (
+    reservation_id: number,
+    request: UpdateStaffReservationRequestDTO
+): UpdateReservationResponseDTO => {
+    const { response, hikerId } = inTransaction(() => {
+        const reservation = getBooking(reservation_id);
+
+        if (!reservation) {
+            throw new NotFoundError("Reservation not found");
+        }
+
+        const now = Date.now();
+
+        if (now >= slotStart(reservation.date, reservation.start_time).toMillis()) {
+            throw new BadRequestError("The original slot has already started");
+        }
+
+        const date = request.date ?? reservation.date;
+        const start_time = request.slot ?? reservation.start_time;
+        const party_size = request.partySize ?? reservation.party_size;
+        const slotChanged = date !== reservation.date || start_time !== reservation.start_time;
+        const hikerId = reservation.booking.hiker_id;
+
+        const slot = getSlot(date, start_time);
+        
+        if (!slot) {
+            throw new NotFoundError("The requested slot does not exist");
+        }
+        if (now >= slotStart(date, start_time).toMillis()) {
+            throw new BadRequestError("The requested slot has already started");
+        }
+        if (slotChanged && hikerId !== null && hasBookingInSlot(hikerId, date, start_time)) {
+            throw new ConflictError("The hiker already has a reservation in the requested slot");
+        }
+
+        let seatings = reservation.seatings;
+        if (request.seatings !== undefined || slotChanged || party_size !== reservation.party_size) {
+            deleteSeatings(reservation_id);
+            const assignment = resolveStaffAssignment(
+                date, start_time, party_size, request.seatings
+            );
+            seatings = insertSeatings(reservation_id, date, start_time, assignment);
+        }
+
+        const dietary_requirements = request.requirements === undefined
+            ? reservation.dietary_requirements
+            : replaceRequirements(reservation_id, requirementDTOsToInputs(request.requirements));
+
+        const updated = reservationToResponseDTO({
+            ...reservation,
+            date,
+            start_time,
+            party_size,
+            seatings,
+            dietary_requirements,
+        });
+
+        return { response: { ...updated, menu: slot.menu }, hikerId };
+    });
+
+    if (hikerId !== null) {
+        void notifyBookingChanged(reservation_id);
+    }
+
     return response;
 };
 
