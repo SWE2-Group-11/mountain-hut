@@ -23,7 +23,8 @@ Primary keys in **bold**, `*` = nullable.
 - temporary_hiker(**booking_id** → booking, full_name, mobile_number\*)
 - seated_at(**booking_id** → booking, **(slot_date, slot_start_time, table_number)** → slot_table, assigned_seats)
 - dietary_requirement(**id**, booking_id → booking, allergy_flag, description)
-- hike(**id**, hiker_id → hiker, destination, route, planned_departure_at, expected_return_at, completed_at\*)
+- hike(**id**, hiker_id → hiker, destination, route, planned_departure_at, expected_return_at, completed_at\*, party_size\*)
+- hike_party_member(**id**, hike_id → hike, full_name, mobile_number\*, emergency_contact\*)
 - passage_point(**hike_id** → hike, **position**, name)
 - popular_hike(**id**, destination, route)
 - pop_passage_point(**id**, name)
@@ -56,6 +57,8 @@ Primary keys in **bold**, `*` = nullable.
 - `position` starts at 1 and is consecutive within the same hike and within the same popular hike; in `has_pop_passage_point` the pair (`popular_hike_id`, `position`) is unique.
 - When a hiker selects a popular hike, its destination, route and passage points are copied into `hike` and `passage_point`: later changes to the popular hike do not affect registered hikes.
 - `popular_hike`, `pop_passage_point` and `has_pop_passage_point` are filled by the seed.
+- `hike.party_size` is the declared number of people, including the hiker who registered the hike. It is NULL if omitted.
+- `hike_party_member` stores the other participants whose details are known. The name is required and both contact fields are optional. If the total is declared, the controller must reject more than `party_size - 1` accompanying members.
 
 ## SQL scripts (`backend/src/database/sql/`)
 
