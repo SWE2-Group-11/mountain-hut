@@ -323,7 +323,7 @@ export const updateReservation = (
     return response;
 };
 
-/** Resolves the new assignment after releasing the seats held by the reservation. 
+/** Resolves the new assignment after releasing the seats held by the reservation.
  * @param date The date of the requested slot.
  * @param start_time The start time of the requested slot.
  * @param party_size The new party size.
