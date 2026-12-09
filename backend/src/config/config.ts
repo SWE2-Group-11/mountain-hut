@@ -63,6 +63,9 @@ export const BOOKING_CUTOFF_HOURS = 2;
 // How many hours before the due time can be changed a reservation
 export const CHANGE_BOOKING_CUTOFF_HOURS = 48;
 
+// Time after the expected return before a hiker is considered missing
+export const MISSING_HIKE_DELAY_MS = 2 * 60 * 60 * 1000;
+
 // timezone in which the dates and start_time of the slots are expressed
 export const HUT_TIMEZONE = "Europe/Rome"; 
 
