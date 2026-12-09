@@ -29,6 +29,7 @@ import {
     hikeWithStatusToResponseDTO,
     popularHikeToResponseDTO
 } from '../services/mapper-service';
+import { MISSING_HIKE_DELAY_MS } from "../config/config";
 
 /**
  * Registers a planned hike for the authenticated hiker.
@@ -89,9 +90,6 @@ export const listPopularHikes = ({ limit }: GetPopularHikesRequestDTO): PopularH
  */
 export const listActiveHikes = (): ActiveHikeResponseDTO[] =>
     getActiveHikes(new Date()).map(activeHikeToResponseDTO);
-
-
-const MISSING_HIKE_DELAY_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 /**
  * Retrieves hikes still in progress at least two hours after their expected return.
