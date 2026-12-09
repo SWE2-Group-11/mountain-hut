@@ -23,7 +23,10 @@ export default defineConfig({
         `src/models/dto/**`,
         `src/models/entities/**`,
         `src/models/errors/**`,
-        `src/notifications/*template*`
+        `src/notifications/*template*`,
+        `src/services/error-service.ts`,
+        `src/services/mapper-service.ts`,
+        `src/services/date-service.ts`
       ],
     },
   },
