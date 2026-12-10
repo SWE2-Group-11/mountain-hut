@@ -55,7 +55,7 @@ Primary keys in **bold**, `*` = nullable.
   - overdue: active and now > `expected_return_at`;
   - completed: `completed_at` ≥ `planned_departure_at`;
   - cancelled: `completed_at` < `planned_departure_at` (marked as completed before it started).
-- `hike_alert` stores one alert per hike and threshold (2 through 6 hours after expected return). On recovery the check records only the latest due threshold for an open hike inside the alert window. The final 6-hour threshold stays eligible for one check interval so the worker can reach it on its next check.
+- `hike_alert` stores one alert per hike and threshold (2 through 6 hours after expected return). On recovery the check records only the latest due threshold for an open hike inside the alert window. The final 6-hour threshold stays eligible for one hour interval so the worker can reach it on its next check.
 - A safe return after an overdue email creates one `returned` alert. Its `overdue_hours` is NULL. The worker sends a resolution email to each warden who received an overdue email for that hike.
 - `hike_alert_email` tracks email delivery separately for each warden. The check retries failed deliveries for the latest overdue alert and for return alerts and uses a temporary claim to coordinate workers.
 - `position` starts at 1 and is consecutive within the same hike and within the same popular hike; in `has_pop_passage_point` the pair (`popular_hike_id`, `position`) is unique.

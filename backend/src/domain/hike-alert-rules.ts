@@ -1,5 +1,4 @@
 import {
-    HIKE_ALERT_CHECK_INTERVAL_MS,
     HIKE_ALERT_LAST_HOUR,
     MISSING_HIKE_DELAY_MS,
 } from "../config/config";
@@ -12,7 +11,7 @@ export const getDueHikeAlertHour = (expectedReturnAt: string, now: Date): number
     const lastAlertDelay = HIKE_ALERT_LAST_HOUR * HOUR_MS;
 
     if (!Number.isFinite(elapsed) || elapsed < MISSING_HIKE_DELAY_MS ||
-        elapsed >= lastAlertDelay + HIKE_ALERT_CHECK_INTERVAL_MS) {
+        elapsed >= lastAlertDelay + HOUR_MS) {
         return null;
     }
 
