@@ -22,6 +22,12 @@ export const GetPopularHikesRequestSchema = z.object({
 
 export type GetPopularHikesRequestDTO = z.infer<typeof GetPopularHikesRequestSchema>;
 
+export const GetActiveHikesRequestSchema = z.object({
+    missing: z.stringbool({ truthy: ["true"], falsy: ["false"] }).optional(),
+});
+
+export type GetActiveHikesRequestDTO = z.infer<typeof GetActiveHikesRequestSchema>;
+
 export type PopularHikeResponseDTO = {
     id: number,
     destination: string,
