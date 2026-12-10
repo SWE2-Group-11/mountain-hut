@@ -18,7 +18,7 @@ export default defineConfig({
         'src/index.ts',
         'src/app.ts',
         `src/config/**`,
-        'src/database/seed/**',
+        'src/database/**',
         'src/tests/**',
         `src/models/dto/**`,
         `src/models/entities/**`,
