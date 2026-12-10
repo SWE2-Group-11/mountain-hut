@@ -45,6 +45,15 @@ export const getAccountByCredentials = (email: string, password: string): Accoun
     return toAccount(account);
 };
 
+/** Returns the staff accounts that receive missing-hiker emails. */
+export const getWardenEmailRecipients = (): { id: number; email: string }[] =>
+    db.prepare<[], { id: number; email: string }>(
+        `SELECT a.id, a.email
+         FROM staff s JOIN account a ON a.id = s.account_id
+         WHERE s.role = 'warden'
+         ORDER BY a.id`
+    ).all();
+
 /**
  * Retrieves an account by its id.
  * @returns A Hiker or Staff, or null if the account does not exist.

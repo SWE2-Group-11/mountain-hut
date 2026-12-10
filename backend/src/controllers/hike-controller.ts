@@ -6,6 +6,7 @@ import {
     getPopularHikes,
     saveHike
 } from '../dao/hike-dao';
+import { getHikeAlerts } from '../dao/hike-alert-dao';
 import { inTransaction } from '../database/database';
 import { getHikeStatus, intervalsOverlap, isInProgress, occupiedInterval } from '../domain/hike-rules';
 import type {
@@ -13,6 +14,7 @@ import type {
     CompleteHikeRequestDTO,
     CompleteHikeResponseDTO,
     GetPopularHikesRequestDTO,
+    HikeAlertResponseDTO,
     HikeResponseDTO,
     PopularHikeResponseDTO,
     RegisterHikeRequestDTO,
@@ -25,6 +27,7 @@ import { NotFoundError } from '../models/errors/notfound-error';
 import { toTimestamp } from '../services/date-service';
 import {
     activeHikeToResponseDTO,
+    hikeAlertToResponseDTO,
     hikeToResponseDTO,
     hikeWithStatusToResponseDTO,
     popularHikeToResponseDTO
@@ -90,6 +93,13 @@ export const listPopularHikes = ({ limit }: GetPopularHikesRequestDTO): PopularH
  */
 export const listActiveHikes = (): ActiveHikeResponseDTO[] =>
     getActiveHikes(new Date()).map(activeHikeToResponseDTO);
+
+/**
+ * Lists overdue and safe-return alerts in alert ID order.
+ * @param afterId The last alert ID received by the client. At zero, returns the latest alert per hike.
+ */
+export const listHikeAlerts = (afterId = 0): HikeAlertResponseDTO[] =>
+    getHikeAlerts(afterId).map(hikeAlertToResponseDTO);
 
 /**
  * Retrieves hikes still in progress at least two hours after their expected return.

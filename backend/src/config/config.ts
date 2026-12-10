@@ -66,6 +66,15 @@ export const CHANGE_BOOKING_CUTOFF_HOURS = 48;
 // Time after the expected return before a hiker is considered missing
 export const MISSING_HIKE_DELAY_MS = 2 * 60 * 60 * 1000;
 
+// How many hours before the last notification should be sent to the staff (if not returned yet)
+export const HIKE_ALERT_LAST_HOUR = 6;
+
+// Time elapsed between two checks for missing hikers (and sending notifications to the staff)
+export const HIKE_ALERT_CHECK_INTERVAL_MS = 60 * 1000;
+
+// Time elapsed between two claims of the same alert email by different wardens (to avoid sending multiple emails for the same alert)
+export const HIKE_ALERT_EMAIL_CLAIM_MS = 15 * 60 * 1000;
+
 // timezone in which the dates and start_time of the slots are expressed
 export const HUT_TIMEZONE = "Europe/Rome"; 
 

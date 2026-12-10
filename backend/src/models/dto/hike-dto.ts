@@ -61,6 +61,18 @@ export type ActiveHikeResponseDTO = {
     overdue: boolean,   // true if the expected return time has already passed
 };
 
+/** An overdue or safe-return alert displayed to staff. */
+export type HikeAlertResponseDTO = {
+    id: number,
+    hikeId: number,
+    hikerName: string,
+    destination: string,
+    expectedReturnAt: string,
+    kind: "overdue" | "returned",
+    overdueHours: number | null,
+    createdAt: string,
+};
+
 /**
  * Validation schema for the path parameters identifying a hike.
  * Used in POST /hikes/:hikeId/completion
