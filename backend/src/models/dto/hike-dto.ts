@@ -61,14 +61,15 @@ export type ActiveHikeResponseDTO = {
     overdue: boolean,   // true if the expected return time has already passed
 };
 
-/** An alert the staff application can display for an open hike. */
+/** An overdue or safe-return alert displayed to staff. */
 export type HikeAlertResponseDTO = {
     id: number,
     hikeId: number,
     hikerName: string,
     destination: string,
     expectedReturnAt: string,
-    overdueHours: number,
+    kind: "overdue" | "returned",
+    overdueHours: number | null,
     createdAt: string,
 };
 

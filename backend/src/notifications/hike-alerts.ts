@@ -1,73 +1,122 @@
 import { randomUUID } from "node:crypto";
+import { DateTime } from "luxon";
+import {
+    HIKE_ALERT_CHECK_INTERVAL_MS,
+    HIKE_ALERT_EMAIL_CLAIM_MS,
+    HUT_TIMEZONE,
+    MISSING_HIKE_DELAY_MS,
+} from "../config/config";
 import { MAIL_FROM, SMTP_HOST, SMTP_PORT } from "../config/mail-config";
 import { getWardenEmailRecipients } from "../dao/account-dao";
-import { claimHikeAlertEmail, finishHikeAlertEmail, getOrCreateHikeAlert } from "../dao/hike-alert-dao";
+import {
+    claimHikeAlertEmail,
+    enqueueReturnedHikeAlerts,
+    finishHikeAlertEmail,
+    getOrCreateHikeAlert,
+    getPendingReturnedHikeEmails,
+} from "../dao/hike-alert-dao";
 import { getActiveHikes } from "../dao/hike-dao";
-import { FIRST_HIKE_ALERT_DELAY_MS, getDueHikeAlertHour } from "../domain/hike-alert-rules";
+import { getDueHikeAlertHour } from "../domain/hike-alert-rules";
 import { escapeHtml } from "./booking-confirmation-template";
-import { createNodemailerSender, type MailSender } from "./mail-sender";
+import { createNodemailerSender, type MailMessage, type MailSender } from "./mail-sender";
 
-const CHECK_INTERVAL_MS = 60 * 1000;
-const EMAIL_CLAIM_MS = 15 * 60 * 1000;
+const formatHutTime = (timestamp: string): string =>
+    DateTime.fromISO(timestamp, { zone: HUT_TIMEZONE }).toFormat("yyyy-MM-dd HH:mm ZZZZ");
 
-/** Generates the latest due alert per hike and sends outstanding emails for that alert. */
-export const checkHikeAlerts = async (now: Date, sender: MailSender): Promise<void> => {
-    const cutoff = new Date(now.getTime() - FIRST_HIKE_ALERT_DELAY_MS);
-    const hikes = getActiveHikes(now, cutoff);
-    const wardens = getWardenEmailRecipients();
+const sendHikeAlertEmail = async (
+    alertId: number,
+    wardenId: number,
+    message: Pick<MailMessage, "to" | "subject" | "text">,
+    sender: MailSender,
+): Promise<void> => {
+    const claim = { alertId, wardenId, claimToken: randomUUID() };
+    const claimTime = new Date();
+    const claimUntil = new Date(claimTime.getTime() + HIKE_ALERT_EMAIL_CLAIM_MS);
+    if (!claimHikeAlertEmail(claim, claimTime, claimUntil)) return;
 
-    for (const hike of hikes) {
+    try {
+        await sender.send({
+            ...message,
+            from: MAIL_FROM,
+            html: `<pre>${escapeHtml(message.text)}</pre>`,
+        });
+    } catch (error) {
+        finishHikeAlertEmail(claim, null);
+        console.error(`Could not send hike alert ${alertId} to warden ${wardenId}:`, error);
+        return;
+    }
+
+    finishHikeAlertEmail(claim, new Date());
+};
+
+/** Saves all alerts before opening any SMTP connection. */
+export const checkHikeAlerts = async (
+    now: Date,
+    sender: MailSender,
+    sendEmails = true,
+): Promise<void> => {
+    const cutoff = new Date(now.getTime() - MISSING_HIKE_DELAY_MS);
+    const dueAlerts = getActiveHikes(now, cutoff).flatMap((hike) => {
         const overdueHour = getDueHikeAlertHour(hike.expected_return_at, now);
-        if (overdueHour === null) continue;
+        if (overdueHour === null) return [];
 
         const alertId = getOrCreateHikeAlert(hike.id, overdueHour, now);
-        if (alertId === undefined) continue;
+        return alertId === undefined ? [] : [{ hike, overdueHour, alertId }];
+    });
 
+    enqueueReturnedHikeAlerts();
+    if (!sendEmails) return;
+
+    const wardens = getWardenEmailRecipients();
+    for (const { hike, overdueHour, alertId } of dueAlerts) {
         const subject = `Missing hiker alert · Hike #${hike.id}`;
         const message = [
             `${hike.hiker_name} has not confirmed their return from ${hike.destination}.`,
-            `Expected return (UTC): ${hike.expected_return_at}`,
-            `Elapsed alert threshold: ${overdueHour} hours`,
+            `Expected return: ${formatHutTime(hike.expected_return_at)}`,
+            `Overdue by at least ${overdueHour} hours`,
+            `Mobile: ${hike.hiker_mobile_number}`,
+            `Emergency contact: ${hike.hiker_emergency_contact ?? "not provided"}`,
         ].join("\n");
 
         for (const warden of wardens) {
-            const claim = { alertId, wardenId: warden.id, claimToken: randomUUID() };
-            const claimTime = new Date();
-            const claimUntil = new Date(claimTime.getTime() + EMAIL_CLAIM_MS);
-            if (!claimHikeAlertEmail(claim, claimTime, claimUntil)) continue;
-
-            try {
-                await sender.send({
-                    from: MAIL_FROM,
-                    to: warden.email,
-                    subject,
-                    text: message,
-                    html: `<pre>${escapeHtml(message)}</pre>`,
-                });
-            } catch (error) {
-                finishHikeAlertEmail(claim, null);
-                console.error(`Could not send hike alert ${alertId} to warden ${warden.id}:`, error);
-                continue;
-            }
-
-            finishHikeAlertEmail(claim, new Date());
+            await sendHikeAlertEmail(
+                alertId, warden.id, { to: warden.email, subject, text: message }, sender
+            );
         }
+    }
+
+    enqueueReturnedHikeAlerts();
+    for (const email of getPendingReturnedHikeEmails()) {
+        const subject = `Hiker returned · Hike #${email.hikeId}`;
+        const text = [
+            `${email.hikerName} has confirmed their safe return from ${email.destination}.`,
+            `Returned at: ${formatHutTime(email.returnedAt)}`,
+        ].join("\n");
+
+        await sendHikeAlertEmail(
+            email.alertId, email.wardenId, { to: email.email, subject, text }, sender
+        );
     }
 };
 
-/** Runs once on startup, then waits between checks to avoid overlapping runs. */
+/** Keeps checking for alerts while an earlier batch of emails is still sending. */
 export const startHikeAlertChecks = (): void => {
     const sender = createNodemailerSender({ host: SMTP_HOST, port: SMTP_PORT });
+    let sending = false;
 
     const check = async (): Promise<void> => {
+        const sendEmails = !sending;
+        if (sendEmails) sending = true;
+
         try {
-            await checkHikeAlerts(new Date(), sender);
+            await checkHikeAlerts(new Date(), sender, sendEmails);
         } catch (error) {
             console.error("Could not check overdue hikes:", error);
         } finally {
-            setTimeout(() => void check(), CHECK_INTERVAL_MS).unref();
+            if (sendEmails) sending = false;
         }
     };
 
     void check();
+    setInterval(() => void check(), HIKE_ALERT_CHECK_INTERVAL_MS).unref();
 };

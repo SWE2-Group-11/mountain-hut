@@ -2,10 +2,17 @@
 CREATE TABLE IF NOT EXISTS hike_alert (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     hike_id       INTEGER NOT NULL REFERENCES hike(id) ON DELETE CASCADE,
-    overdue_hours INTEGER NOT NULL CHECK (overdue_hours BETWEEN 2 AND 6),
+    kind          TEXT    NOT NULL DEFAULT 'overdue',
+    overdue_hours INTEGER,
     created_at    TEXT    NOT NULL CHECK (created_at IS strftime('%Y-%m-%dT%H:%M:%SZ', created_at)),
+    CHECK (
+        (kind = 'overdue' AND overdue_hours IS NOT NULL AND overdue_hours BETWEEN 2 AND 6)
+        OR (kind = 'returned' AND overdue_hours IS NULL)
+    ),
     UNIQUE (hike_id, overdue_hours)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS hike_one_return_alert ON hike_alert (hike_id) WHERE kind = 'returned';
 
 CREATE TABLE IF NOT EXISTS hike_alert_email (
     alert_id      INTEGER NOT NULL REFERENCES hike_alert(id) ON DELETE CASCADE,

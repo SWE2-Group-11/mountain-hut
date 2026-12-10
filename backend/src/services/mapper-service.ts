@@ -186,6 +186,7 @@ export const hikeAlertToResponseDTO = (alert: HikeAlertRow): HikeAlertResponseDT
     hikerName: alert.hiker_name,
     destination: alert.destination,
     expectedReturnAt: alert.expected_return_at,
+    kind: alert.kind,
     overdueHours: alert.overdue_hours,
     createdAt: alert.created_at,
 });

@@ -95,7 +95,7 @@ export const listActiveHikes = (): ActiveHikeResponseDTO[] =>
     getActiveHikes(new Date()).map(activeHikeToResponseDTO);
 
 /**
- * Lists saved alerts for hikes still open, in alert ID order.
+ * Lists overdue and safe-return alerts in alert ID order.
  * @param afterId The last alert ID received by the client. At zero, returns the latest alert per hike.
  */
 export const listHikeAlerts = (afterId = 0): HikeAlertResponseDTO[] =>
