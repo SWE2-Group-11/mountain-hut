@@ -273,6 +273,27 @@ export const getHikeById = (hike_id: number): Hike | undefined => {
     );
 };
 
+export type UpdateHikePartyMemberInput = {
+    full_name: string;
+    mobile_number: string | null;
+};
+
+/**
+ * Updates an existing member of the specified hike.
+ * The caller validates ownership, hike status and member details.
+ * @returns Whether a member of this hike matched the given ID.
+ */
+export const updateHikePartyMember = (
+    hike_id: number,
+    member_id: number,
+    input: UpdateHikePartyMemberInput
+): boolean =>
+    db.prepare<[string, string | null, number, number]>(
+        `UPDATE hike_party_member
+         SET full_name = ?, mobile_number = ?
+         WHERE hike_id = ? AND id = ?`
+    ).run(input.full_name, input.mobile_number, hike_id, member_id).changes > 0;
+
 /**
  * Marks a hike as completed, or as cancelled if `completed_at` is before its
  * planned departure (the state is derived from the times).
