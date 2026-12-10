@@ -5,7 +5,8 @@ import { BadRequestError } from "../../models/errors/badrequest-error";
 import { ConflictError } from "../../models/errors/conflict-error";
 import { notifyBookingCreated } from "../../notifications/booking-confirmation";
 import { DietaryRequirement } from "../../models/entities/dietary_requirement";
-import { cancelReservation, createReservation, updateReservation } from "../../controllers/reservation-controller";
+import { cancelReservation, cancelReservationByWarden, createReservation, updateReservation } from "../../controllers/reservation-controller";
+import { getBookingCancellation, notifyBookingCancelled } from "../../notifications/booking-cancellation";
 import { getSlot } from "../../dao/slot-dao";
 import {
     saveBooking, hasBookingInSlot, getBooking, getActiveBookingsByHiker,
@@ -33,6 +34,7 @@ vi.mock("../../notifications/booking-change", () => ({ notifyBookingChanged: vi.
 vi.mock("../../dao/slot-dao", () => ({ getSlot: vi.fn() }));
 vi.mock("../../dao/hiker-dao", () => ({ searchHikersFilter: vi.fn(), getHikerById: vi.fn() }));
 vi.mock("../../dao/account-dao", () => ({ createHikerAccount: vi.fn() }));
+vi.mock("../../notifications/booking-cancellation", () => ({ getBookingCancellation: vi.fn(), notifyBookingCancelled: vi.fn() }));
 
 const DAY = "2030-06-15";
 const START_TIME = "12:00";
@@ -451,5 +453,43 @@ describe("DELETE /reservations/:id — cancelReservation controller", () => {
         vi.mocked(deleteBooking).mockReturnValue(false);
 
         expect(() => cancelReservation(HIKER_ID, BOOKING_ID)).toThrow(ConflictError);
+    });
+});
+
+describe("DELETE /reservations/:id — cancelReservationByWarden controller", () => {
+    const CANCELLATION = {
+        to: "mario@example.test",
+        bookingReference: "MH-000042",
+        hikerName: "Mario Rossi",
+        date: "Sat 15 Jun 2030",
+        slot: "12:00-13:00",
+    };
+
+    beforeEach(() => {
+        vi.mocked(getBookingCancellation).mockReturnValue(CANCELLATION);
+        vi.mocked(deleteBooking).mockReturnValue(true);
+        vi.mocked(notifyBookingCancelled).mockResolvedValue(undefined);
+    });
+
+    it("cancels the reservation", () => {
+        expect(cancelReservationByWarden(BOOKING_ID)).toBeUndefined();
+    });
+
+    it("throws NotFoundError for an unknown reservation and does not notify anyone", () => {
+        vi.mocked(getBookingCancellation).mockReturnValue(null);
+        vi.mocked(deleteBooking).mockReturnValue(false);
+
+        expect(() => cancelReservationByWarden(BOOKING_ID)).toThrow(NotFoundError);
+        // Why: the controller returns nothing and the email is fire-and-forget,
+        // so the call is the only observable effect of "a refused cancellation is not notified"
+        expect(notifyBookingCancelled).not.toHaveBeenCalled();
+    });
+
+    it("cancels a reservation that has no email recipient, such as a temporary hiker's, without notifying", () => {
+        vi.mocked(getBookingCancellation).mockReturnValue(null);
+
+        expect(cancelReservationByWarden(BOOKING_ID)).toBeUndefined();
+        // Why: same as above, there is no other way to observe that no email is sent
+        expect(notifyBookingCancelled).not.toHaveBeenCalled();
     });
 });

@@ -11,7 +11,6 @@ import {
 } from "../../notifications/booking-confirmation";
 import { notifyBookingChanged, sendBookingChange } from "../../notifications/booking-change";
 import {
-    escapeHtml,
     renderBookingConfirmation,
     type BookingConfirmationData,
 } from "../../notifications/booking-confirmation-template";
