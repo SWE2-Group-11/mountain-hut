@@ -46,6 +46,10 @@ import {
 import { createHikerAccount } from "../dao/account-dao";
 import type { TemporaryHikerInput } from "../dao/booking-dao";
 import { notifyBookingChanged } from "../notifications/booking-change";
+import {
+    getBookingCancellation,
+    notifyBookingCancelled,
+} from "../notifications/booking-cancellation";
 
 /**
  * Creates a reservation for the authenticated hiker, seating the party
@@ -344,3 +348,24 @@ export const cancelReservation = (hiker_id: number, reservation_id: number): voi
         throw new ConflictError("The reservation could not be cancelled");
     }
 });
+
+/**
+ * Cancels a reservation by ID. The route must authorize the warden.
+ * @param reservation_id The ID of the reservation to cancel.
+ * @throws NotFoundError if the reservation does not exist.
+ */
+export const cancelReservationByWarden = (reservation_id: number): void => {
+    const cancellation = inTransaction(() => {
+        const email = getBookingCancellation(reservation_id);
+
+        if (!deleteBooking(reservation_id)) {
+            throw new NotFoundError("The reservation does not exist");
+        }
+
+        return email;
+    });
+
+    if (cancellation) {
+        void notifyBookingCancelled(cancellation);
+    }
+};
