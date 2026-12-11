@@ -1,9 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { app } from "../../app";
-import { resetTestDatabase } from "../helpers";
+import { resetTestDatabase, errorBody } from "../helpers";
 import {
-    errorBody,
     loginSeedRoles,
     SEED_ACTIVE_HIKE,
     SEED_IN_PROGRESS_HIKE,

@@ -4,7 +4,7 @@ import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { db } from "../../database/database";
 import {
-    resetTestDatabase, dayFromToday, huTime, loginAs,
+    availableSeats, resetTestDatabase, dayFromToday, huTime, loginAs,
     MARIO, LAURA, EMPLOYEE, WARDEN, ALPINE_MENU, DINNER_MENU,
 } from "../helpers";
 
@@ -24,7 +24,6 @@ import {
  */
 
 const RESERVATIONS_URL = "/api/v1/reservations";
-const SLOTS_URL = "/api/v1/slots";
 
 // Computed once with the real clock: a faked clock would otherwise shift dayFromToday
 const D1 = dayFromToday(1);
@@ -36,11 +35,6 @@ let employee: TestAgent;
 let warden: TestAgent;
 
 vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
-
-const availableSeats = async (date: string, slot: string): Promise<number | undefined> => {
-    const res = await request(app).get(SLOTS_URL).query({ date });
-    return res.body.find((s: { start_time: string }) => s.start_time === slot)?.available_seats;
-};
 
 // Mario's seed bookings as GET /reservations shows them
 const BOOKING_1 = {

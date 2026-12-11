@@ -2,9 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import request from "supertest";
 import { app } from "../../app";
 import type { CompleteHikeRequestDTO, HikeResponseDTO } from "../../models/dto/hike-dto";
-import { resetTestDatabase } from "../helpers";
+import { resetTestDatabase, errorBody } from "../helpers";
 import {
-    errorBody,
     loginHikerWhoMustChangePassword,
     loginSeedRoles,
     SEED_ACTIVE_HIKE as ACTIVE_HIKE,
