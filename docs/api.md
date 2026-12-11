@@ -364,6 +364,20 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required permissions or must change their password
   - `500 Internal Server Error`: unexpected server error
 
+### GET /hikes/alerts - View the missing hiker alerts
+
+- **Description:** returns the alerts the staff are shown as pop-ups: one `overdue` alert per hour from 2 to 6 hours after a hike's expected return, and one `returned` alert when a hiker whose overdue alert was already emailed confirms the return. Overdue alerts of completed hikes are not returned. The client polls with the id of the last alert it received
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Query parameters:**
+  - `afterId` (optional non-negative integer, default `0`): returns only the alerts with a greater id; with `0`, returns only the latest alert of each hike
+- **Responses:**
+  - `200 OK`: returns the alerts ordered by `id`, or `[]` if none. Each alert includes `id`, `hikeId`, `hikerName`, `destination`, `expectedReturnAt`, `kind` (`overdue` or `returned`), `overdueHours` (2 to 6, `null` for `returned`) and `createdAt`
+  - `400 Bad Request`: invalid `afterId`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
 ### POST /hikes/:hikeId/completion - Cancel a hike or confirm a safe return
 
 - **Description:** applies the authenticated hiker's requested action to their hike. The server checks its current state and records the completion time together in one transaction

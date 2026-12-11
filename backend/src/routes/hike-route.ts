@@ -2,6 +2,7 @@ import express, { type Request, type Response } from "express";
 import {
     confirmHikeCompletion,
     listActiveHikes,
+    listHikeAlerts,
     listMissingHikes,
     listOwnHikes,
     listPopularHikes,
@@ -9,14 +10,17 @@ import {
 } from "../controllers/hike-controller";
 import {
     CompleteHikeRequestSchema,
-    GetPopularHikesRequestSchema,
     GetActiveHikesRequestSchema,
+    GetHikeAlertsRequestSchema,
+    GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
     RegisterHikeRequestSchema,
     type ActiveHikeResponseDTO,
     type CompleteHikeRequestDTO,
-    type GetActiveHikesRequestDTO,
     type CompleteHikeResponseDTO,
+    type GetActiveHikesRequestDTO,
+    type GetHikeAlertsRequestDTO,
+    type HikeAlertResponseDTO,
     type HikeIdParamsDTO,
     type HikeResponseDTO,
     type PopularHikeResponseDTO,
@@ -66,6 +70,18 @@ router.get(
     (req: Request, res: Response<ActiveHikeResponseDTO[]>) => {
         const { missing } = req.parsedQuery as GetActiveHikesRequestDTO;
         res.json(missing ? listMissingHikes() : listActiveHikes());
+    }
+);
+
+// List the overdue and safe-return alerts for the staff pop-up; the client polls with the last alert id
+// it received, and gets the latest alert of each hike when it passes none
+router.get(
+    "/alerts",
+    requireRole("employee", "warden"),
+    validateQuery(GetHikeAlertsRequestSchema),
+    (req: Request, res: Response<HikeAlertResponseDTO[]>) => {
+        const { afterId } = req.parsedQuery as GetHikeAlertsRequestDTO;
+        res.json(listHikeAlerts(afterId));
     }
 );
 
