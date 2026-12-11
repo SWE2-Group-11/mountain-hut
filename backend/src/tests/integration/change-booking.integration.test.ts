@@ -165,20 +165,14 @@ describe("PATCH /api/v1/reservations/:reservationId", () => {
             expect(email.text).toContain("Party size: 3 people");
         });
 
-        it("an employee gets 403 and the booking is unchanged", async () => {
-            const res = await employee.patch(`${RESERVATIONS_URL}/1`).send({ partySize: 1 });
+        it.each([
+            ["an employee", () => employee],
+            ["a warden", () => warden],
+        ])("%s can change any hiker's booking", async (_role, agent) => {
+            const res = await agent().patch(`${RESERVATIONS_URL}/1`).send({ partySize: 1 });
 
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
-            await expectBooking1Unchanged();
-        });
-
-        it("a warden gets 403 and the booking is unchanged", async () => {
-            const res = await warden.patch(`${RESERVATIONS_URL}/1`).send({ partySize: 1 });
-
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
-            await expectBooking1Unchanged();
+            expect(res.status).toBe(200);
+            expect((await reservationOf(mario, 1)).partySize).toBe(1);
         });
 
         it("answers 403 when the booking belongs to another hiker", async () => {
