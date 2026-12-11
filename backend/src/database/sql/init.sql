@@ -109,8 +109,7 @@ CREATE TABLE hike_party_member (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     hike_id           INTEGER NOT NULL REFERENCES hike(id) ON DELETE CASCADE,
     full_name         TEXT    NOT NULL CHECK (trim(full_name) <> ''),
-    mobile_number     TEXT,
-    emergency_contact TEXT
+    mobile_number     TEXT
 );
 
 -- Index to speed up queries for members of a hike

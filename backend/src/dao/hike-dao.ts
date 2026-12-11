@@ -18,8 +18,10 @@ export type HikeInput = {
 type HikePartyMemberInput = {
     full_name: string;
     mobile_number?: string | null;
-    emergency_contact?: string | null;
 };
+
+const toPartyMember = (row: HikePartyMember): HikePartyMember =>
+    new HikePartyMember(row.hike_id, row.id, row.full_name, row.mobile_number);
 
 type HikeRow = {
     id: number;
@@ -46,15 +48,6 @@ type ActiveHikeRow = {
 };
 
 type ActiveHikesParams = { now: string; returned_before: string | null };
-
-const toPartyMember = (row: HikePartyMember): HikePartyMember =>
-    new HikePartyMember(
-        row.hike_id,
-        row.id,
-        row.full_name,
-        row.mobile_number,
-        row.emergency_contact
-    );
 
 // Groups passage point rows, already ordered by parent and position, into parent id -> names
 const groupNames = <T extends { name: string }>(rows: T[], parentId: (row: T) => number): Map<number, string[]> => {
@@ -126,22 +119,20 @@ export const saveHike = (hiker_id: number, input: HikeInput): Hike =>
         );
         input.passage_points.forEach((name, i) => insertPoint.run(id, i + 1, name));
 
-        const insertMember = db.prepare<[number, string, string | null, string | null]>(
-            `INSERT INTO hike_party_member (hike_id, full_name, mobile_number, emergency_contact)
-             VALUES (?, ?, ?, ?)`
+        const insertMember = db.prepare<[number, string, string | null]>(
+            `INSERT INTO hike_party_member (hike_id, full_name, mobile_number)
+            VALUES (?, ?, ?)`
         );
 
         const partyMembers = (input.party_members ?? []).map((member) => {
             const mobile_number = member.mobile_number ?? null;
-            const emergency_contact = member.emergency_contact ?? null;
-            const inserted = insertMember.run(id, member.full_name, mobile_number, emergency_contact);
+            const inserted = insertMember.run(id, member.full_name, mobile_number);
 
             return new HikePartyMember(
                 id,
                 Number(inserted.lastInsertRowid),
                 member.full_name,
-                mobile_number,
-                emergency_contact
+                mobile_number
             );
         });
 
@@ -177,7 +168,7 @@ export const getHikesByHiker = (hiker_id: number): Hike[] => {
     );
 
     const memberRows = db.prepare<[number], HikePartyMember>(
-        `SELECT m.id, m.hike_id, m.full_name, m.mobile_number, m.emergency_contact
+        `SELECT m.id, m.hike_id, m.full_name, m.mobile_number
          FROM hike_party_member m
          JOIN hike h ON h.id = m.hike_id
          WHERE h.hiker_id = ?
@@ -260,7 +251,7 @@ export const getHikeById = (hike_id: number): Hike | undefined => {
     ).all(hike_id).map((p) => p.name);
 
     const partyMembers = db.prepare<[number], HikePartyMember>(
-        `SELECT id, hike_id, full_name, mobile_number, emergency_contact
+        `SELECT id, hike_id, full_name, mobile_number
          FROM hike_party_member
          WHERE hike_id = ?
          ORDER BY id`

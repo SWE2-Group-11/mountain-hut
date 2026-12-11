@@ -24,7 +24,7 @@ Primary keys in **bold**, `*` = nullable.
 - seated_at(**booking_id** → booking, **(slot_date, slot_start_time, table_number)** → slot_table, assigned_seats)
 - dietary_requirement(**id**, booking_id → booking, allergy_flag, description)
 - hike(**id**, hiker_id → hiker, destination, route, planned_departure_at, expected_return_at, completed_at\*, party_size\*)
-- hike_party_member(**id**, hike_id → hike, full_name, mobile_number\*, emergency_contact\*)
+- hike_party_member(**id**, hike_id → hike, full_name, mobile_number\*)
 - hike_alert(**id**, hike_id → hike, kind, overdue_hours\*, created_at)
 - hike_alert_email(**alert_id** → hike_alert, **warden_id** → staff, sent_at\*, claim_token\*, claimed_until\*)
 - passage_point(**hike_id** → hike, **position**, name)
