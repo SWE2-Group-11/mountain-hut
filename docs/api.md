@@ -193,7 +193,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `requirements`: optional list of objects; when provided, replaces all the previous requirements (an empty list removes them)
     - `hasAllergies`: required boolean
     - `details`: required string describing dietary restrictions or preferences
-  - `seatings` (staff only, ignored for a hiker): optional list of the tables the party sits at, replacing the automatic assignment
+  - `seatings` (staff only; for a hiker it is discarded, so a body with only `seatings` is empty): optional list of the tables the party sits at, replacing the automatic assignment
     - `table_number`: required positive integer, a table of the slot; each table at most once
     - `assigned_seats`: required positive integer, at most the free seats of that table
     - the `assigned_seats` must add up to the party size
@@ -221,18 +221,20 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### DELETE /reservations/:reservationId - Cancel a reservation
 
-- **Description:** cancels a reservation belonging to the authenticated hiker, releasing its seats so they can be booked by other guests; there are no time constraints, a reservation can be cancelled at any time
+- **Description:** cancels a reservation, releasing its seats so they can be booked by other guests; there are no time constraints, a reservation can be cancelled at any time
+  - a hiker can cancel only their own reservations
+  - the warden can cancel any reservation; if it belongs to a registered hiker, the hiker is notified by email
 - **Authentication:** required
-- **Permissions:** hiker
+- **Permissions:** hiker, warden
 - **Path parameters:**
   - `reservationId`: required positive integer, reservation identifier
 - **Responses:**
   - `204 No Content`: reservation cancelled; no response body
   - `400 Bad Request`: invalid `reservationId`
   - `401 Unauthorized`: user is not authenticated
-  - `403 Forbidden`: user is not a hiker, or the reservation belongs to another user
+  - `403 Forbidden`: user is neither a hiker nor the warden (employees included), must change their password, or, for a hiker, the reservation belongs to another user
   - `404 Not Found`: the reservation does not exist
-  - `409 Conflict`: the reservation could not be cancelled
+  - `409 Conflict`: the reservation could not be cancelled (hiker only)
   - `500 Internal Server Error`: unexpected server error
 
 ### POST /slots/copy-week - Repeat a weekly schedule
