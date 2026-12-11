@@ -42,7 +42,6 @@ beforeEach(() => {
 
 describe("DELETE /api/v1/reservations/:reservationId by the warden", () => {
     describe("access", () => {
-        // The warden's access is the first behaviour test
         it("answers 401 to a visitor", async () => {
             const res = await request(app).delete(`${RESERVATIONS_URL}/1`);
 
