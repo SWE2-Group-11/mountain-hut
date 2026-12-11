@@ -179,9 +179,11 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### PATCH /reservations/:reservationId - Update a reservation
 
-- **Description:** updates a reservation belonging to the authenticated hiker
+- **Description:** updates a reservation. When the slot or the party size changes, the seats are released and assigned again
+  - a hiker can change only their own reservations, up to 48 hours before the original slot, to a slot starting at least 2 hours from now
+  - the staff (employee, warden) can change any reservation until the original slot starts, to a slot that has not started yet, and can also choose the tables; if it belongs to a registered hiker, the hiker is notified by email
 - **Authentication:** required
-- **Permissions:** hiker
+- **Permissions:** hiker, employee, warden
 - **Path parameters:**
   - `reservationId`: required positive integer, reservation identifier
 - **Request Body:**
@@ -191,14 +193,19 @@ Base URL: `http://localhost:3000/api/v1`
   - `requirements`: optional list of objects; when provided, replaces all the previous requirements (an empty list removes them)
     - `hasAllergies`: required boolean
     - `details`: required string describing dietary restrictions or preferences
+  - `seatings` (staff only; for a hiker it is discarded, so a body with only `seatings` is empty): optional list of the tables the party sits at, replacing the automatic assignment
+    - `table_number`: required positive integer, a table of the slot; each table at most once
+    - `assigned_seats`: required positive integer, at most the free seats of that table
+    - the `assigned_seats` must add up to the party size
+    - the list must not use more tables than the automatic assignment would
   - At least one field must be provided
 - **Responses:**
   - `200 OK` returns the updated reservation (`id`, `date`, `slot`, `partySize`, `seatings`, `requirements`, `menu`). The `menu` field contains the original Markdown for the slot after the update, or `null` if no menu has been set.
-  - `400 Bad Request`: invalid `reservationId`, empty body, invalid fields, change attempted less than 48 hours before the original slot, or requested slot starting in less than 2 hours
+  - `400 Bad Request`: invalid `reservationId`, empty body, invalid fields; for a hiker, change attempted less than 48 hours before the original slot, or requested slot starting in less than 2 hours; for the staff, original or requested slot already started, or `seatings` not matching the party size, with a table not in the slot, or using more tables than needed
   - `401 Unauthorized`: user is not authenticated
-  - `403 Forbidden`: user is not a hiker, or the reservation belongs to another user
+  - `403 Forbidden`: user must change their password, or, for a hiker, the reservation belongs to another user
   - `404 Not Found`: the reservation or requested slot does not exist
-  - `409 Conflict`: the user already has a reservation in the requested slot, or insufficient availability
+  - `409 Conflict`: the hiker already has a reservation in the requested slot, insufficient availability, or (staff) a chosen table without enough free seats
   - `500 Internal Server Error`: unexpected server error
 
 ### GET /reservations - Get the authenticated hiker's reservations
