@@ -13,8 +13,9 @@ import { AppError } from '../models/errors/app-error';
 import type { Assignment } from '../domain/booking-rules';
 import type { Reservation } from '../dao/booking-dao';
 import { minutesToTime, timeToMinutes } from './date-service';
+import type { HikeAlertRow } from '../dao/hike-alert-dao';
 import type { RequirementInput } from '../dao/dietary-requirement-dao';
-import type { HikeResponseDTO, ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
+import type { HikeAlertResponseDTO, HikeResponseDTO, ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
 import type { ActiveHike } from '../models/entities/active_hike';
 import { getHikeStatus } from '../domain/hike-rules';
 
@@ -176,6 +177,18 @@ export const activeHikeToResponseDTO = (hike: ActiveHike): ActiveHikeResponseDTO
     plannedDepartureAt: hike.planned_departure_at,
     expectedReturnAt: hike.expected_return_at,
     overdue: hike.overdue,
+});
+
+/** Maps a saved alert to the payload displayed by the staff application. */
+export const hikeAlertToResponseDTO = (alert: HikeAlertRow): HikeAlertResponseDTO => ({
+    id: alert.id,
+    hikeId: alert.hike_id,
+    hikerName: alert.hiker_name,
+    destination: alert.destination,
+    expectedReturnAt: alert.expected_return_at,
+    kind: alert.kind,
+    overdueHours: alert.overdue_hours,
+    createdAt: alert.created_at,
 });
 
 /**

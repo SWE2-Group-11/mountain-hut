@@ -2,6 +2,7 @@ import express, { type Request, type Response } from "express";
 import {
     confirmHikeCompletion,
     listActiveHikes,
+    listMissingHikes,
     listOwnHikes,
     listPopularHikes,
     registerHike
@@ -9,10 +10,12 @@ import {
 import {
     CompleteHikeRequestSchema,
     GetPopularHikesRequestSchema,
+    GetActiveHikesRequestSchema,
     HikeIdParamsSchema,
     RegisterHikeRequestSchema,
     type ActiveHikeResponseDTO,
     type CompleteHikeRequestDTO,
+    type GetActiveHikesRequestDTO,
     type CompleteHikeResponseDTO,
     type HikeIdParamsDTO,
     type HikeResponseDTO,
@@ -54,12 +57,15 @@ router.get(
     }
 );
 
-// List the hikes in progress of all hikers, so the staff can monitor their expected return times
+// List the hikes in progress of all hikers, so the staff can monitor their expected return times;
+// with missing=true, only the hikes at least two hours past their expected return
 router.get(
     "/active",
     requireRole("employee", "warden"),
-    (_req: Request, res: Response<ActiveHikeResponseDTO[]>) => {
-        res.json(listActiveHikes());
+    validateQuery(GetActiveHikesRequestSchema),
+    (req: Request, res: Response<ActiveHikeResponseDTO[]>) => {
+        const { missing } = req.parsedQuery as GetActiveHikesRequestDTO;
+        res.json(missing ? listMissingHikes() : listActiveHikes());
     }
 );
 

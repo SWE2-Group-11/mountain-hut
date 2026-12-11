@@ -22,6 +22,12 @@ export const GetPopularHikesRequestSchema = z.object({
 
 export type GetPopularHikesRequestDTO = z.infer<typeof GetPopularHikesRequestSchema>;
 
+export const GetActiveHikesRequestSchema = z.object({
+    missing: z.stringbool({ truthy: ["true"], falsy: ["false"] }).optional(),
+});
+
+export type GetActiveHikesRequestDTO = z.infer<typeof GetActiveHikesRequestSchema>;
+
 export type PopularHikeResponseDTO = {
     id: number,
     destination: string,
@@ -59,6 +65,18 @@ export type ActiveHikeResponseDTO = {
     plannedDepartureAt: string,
     expectedReturnAt: string,
     overdue: boolean,   // true if the expected return time has already passed
+};
+
+/** An overdue or safe-return alert displayed to staff. */
+export type HikeAlertResponseDTO = {
+    id: number,
+    hikeId: number,
+    hikerName: string,
+    destination: string,
+    expectedReturnAt: string,
+    kind: "overdue" | "returned",
+    overdueHours: number | null,
+    createdAt: string,
 };
 
 /**
