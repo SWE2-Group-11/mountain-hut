@@ -28,6 +28,13 @@ export const GetActiveHikesRequestSchema = z.object({
 
 export type GetActiveHikesRequestDTO = z.infer<typeof GetActiveHikesRequestSchema>;
 
+export const GetHikeAlertsRequestSchema = z.object({
+    // coerce is needed because query params are always a string
+    afterId: z.coerce.number().int().nonnegative().optional(),
+});
+
+export type GetHikeAlertsRequestDTO = z.infer<typeof GetHikeAlertsRequestSchema>;
+
 export type PopularHikeResponseDTO = {
     id: number,
     destination: string,
