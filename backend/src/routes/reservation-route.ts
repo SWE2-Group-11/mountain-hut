@@ -1,6 +1,7 @@
 import express, { NextFunction, Request, Response } from "express";
 import {
     cancelReservation,
+    cancelReservationByWarden,
     createReservation,
     createStaffReservation,
     getReservations,
@@ -17,7 +18,6 @@ import {
     ReservationWithMenuResponseDTO,
 } from "../models/dto/reservation-dto";
 import { requireRole } from "../services/auth-service";
-import { sendAppError } from "../services/error-service";
 import { validateBody, validateParams } from "../services/middleware-service";
 
 const router = express.Router();
@@ -32,22 +32,14 @@ router.post("/",
     (req: Request, res: Response, next: NextFunction) =>
         (req.user!.role === "hiker" ? validateHikerReservation : validateStaffReservation)(req, res, next),
     (req: Request, res: Response<ReservationWithMenuResponseDTO | CreateStaffReservationResponseDTO>) => {
-    try {
-        res.status(201).json(req.user!.role === "hiker"
-            ? createReservation(req.user!.id, req.body)
-            : createStaffReservation(req.body));
-    } catch (err) {
-        sendAppError(err, res);
-    }
+    res.status(201).json(req.user!.role === "hiker"
+        ? createReservation(req.user!.id, req.body)
+        : createStaffReservation(req.body));
 });
 
 // Active reservations of the logged-in hiker
 router.get("/", requireRole("hiker"), (req: Request, res: Response<ReservationWithMenuResponseDTO[]>) => {
-    try {
-        res.json(getReservations(req.user!.id));
-    } catch (err) {
-        sendAppError(err, res);
-    }
+    res.json(getReservations(req.user!.id));
 });
 
 // Change a reservation of the logged-in hiker
@@ -56,26 +48,23 @@ router.patch("/:reservationId",
     validateParams(ReservationIdParamsSchema),
     validateBody(UpdateReservationRequestSchema),
     (req: Request, res: Response<UpdateReservationResponseDTO>) => {
-    try {
-        const { reservationId } = req.parsedParams as ReservationIdParamsDTO;
-        res.json(updateReservation(req.user!.id, reservationId, req.body));
-    } catch (err) {
-        sendAppError(err, res);
-    }
+    const { reservationId } = req.parsedParams as ReservationIdParamsDTO;
+    res.json(updateReservation(req.user!.id, reservationId, req.body));
 });
 
-// Cancel a reservation of the logged-in hiker
+// Cancel a reservation: a hiker cancels their own, the warden
+// cancels any reservation and the hiker is notified by email
 router.delete("/:reservationId",
-    requireRole("hiker"),
+    requireRole("hiker", "warden"),
     validateParams(ReservationIdParamsSchema),
     (req: Request, res: Response) => {
-    try {
-        const { reservationId } = req.parsedParams as ReservationIdParamsDTO;
+    const { reservationId } = req.parsedParams as ReservationIdParamsDTO;
+    if (req.user!.role === "warden") {
+        cancelReservationByWarden(reservationId);
+    } else {
         cancelReservation(req.user!.id, reservationId);
-        res.status(204).end();
-    } catch (err) {
-        sendAppError(err, res);
     }
+    res.status(204).end();
 });
 
 export default router;

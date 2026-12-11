@@ -35,6 +35,8 @@ let laura: TestAgent;
 let employee: TestAgent;
 let warden: TestAgent;
 
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
+
 const availableSeats = async (date: string, slot: string): Promise<number | undefined> => {
     const res = await request(app).get(SLOTS_URL).query({ date });
     return res.body.find((s: { start_time: string }) => s.start_time === slot)?.available_seats;
@@ -99,12 +101,12 @@ describe("DELETE /api/v1/reservations/:reservationId", () => {
             await expectMarioBookingsIntact();
         });
 
-        it("a warden gets 403 and no booking is deleted", async () => {
+        it("a warden cancels any hiker's booking", async () => {
             const res = await warden.delete(`${RESERVATIONS_URL}/1`);
 
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
-            await expectMarioBookingsIntact();
+            expect(res.status).toBe(204);
+            const own = await mario.get(RESERVATIONS_URL);
+            expect(own.body.map((booking: { id: number }) => booking.id)).toEqual([3]);
         });
 
         it("answers 403 when the booking belongs to another hiker", async () => {
