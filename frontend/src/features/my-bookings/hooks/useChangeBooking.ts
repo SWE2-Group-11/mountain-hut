@@ -64,7 +64,7 @@ export function useChangeBooking(booking: Reservation, onSaved: (updated: Reserv
         if (!cancelled) setSlotsLoading(false);
       }
     }
-    load();
+    void load();
     return () => {
       cancelled = true;
     };

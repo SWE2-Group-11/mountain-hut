@@ -35,7 +35,7 @@ export const SlotSetupCard: React.FC = () => {
   // A form, so that Enter in any field creates the slot, like the button does
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    s.submit();
+    void s.submit();
   };
 
   // Some browsers do not submit a form when Enter is pressed inside a date or time field,
@@ -48,7 +48,7 @@ export const SlotSetupCard: React.FC = () => {
       (target.type === 'date' || target.type === 'time')
     ) {
       e.preventDefault();
-      s.submit();
+      void s.submit();
     }
   };
 

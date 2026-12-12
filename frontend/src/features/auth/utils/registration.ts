@@ -1,9 +1,8 @@
 import { passwordLengthError } from './changePassword';
+import { isValidEmail } from '../utils/emailValidation';
 
 // Same limit as the backend (docs/api.md, POST /accounts)
 export const MAX_TEXT_LENGTH = 200;
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface RegistrationForm {
   fullname: string;
@@ -39,7 +38,7 @@ export function validateRegistration(form: RegistrationForm): RegistrationErrors
 
   if (!form.email.trim()) {
     errors.email = 'Please enter your email address.';
-  } else if (!EMAIL_REGEX.test(form.email.trim())) {
+  } else if (!isValidEmail(form.email.trim())) {
     errors.email = 'Please enter a valid email address.';
   }
 

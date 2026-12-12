@@ -44,7 +44,7 @@ export const AvailabilityCard: React.FC = () => {
         className="bg-white rounded-3xl p-6 border border-[#EFEADF] shadow-sm space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canCheck) checkAvailability();
+          if (canCheck) void checkAvailability();
         }}
       >
         <div>
