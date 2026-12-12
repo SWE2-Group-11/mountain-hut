@@ -4,6 +4,7 @@ DROP TABLE IF EXISTS has_pop_passage_point;
 DROP TABLE IF EXISTS pop_passage_point;
 DROP TABLE IF EXISTS popular_hike;
 DROP TABLE IF EXISTS passage_point;
+DROP TABLE IF EXISTS hike_party_member;
 DROP TABLE IF EXISTS hike_alert_email;
 DROP TABLE IF EXISTS hike_alert;
 DROP TABLE IF EXISTS hike;
