@@ -6,7 +6,7 @@ import { db } from "../../database/database";
 import { clearInbox } from "../fake-mail-sender";
 import {
     resetTestDatabase, dayFromToday, huTime, loginAs, createHikerWithoutBookings, expectOnlyNextConfirmation,
-    MARIO, EMPLOYEE, NEW_HIKER,
+    MARIO, EMPLOYEE, NEW_HIKER, errorBody
 } from "../helpers";
 
 /*
@@ -44,8 +44,6 @@ const databaseState = () => ({
     seats: db.prepare("SELECT * FROM seated_at ORDER BY booking_id, slot_date, slot_start_time, table_number").all(),
     requirements: db.prepare("SELECT * FROM dietary_requirement ORDER BY id").all(),
 });
-
-const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
 
 describe("Reserve for a hiker - integration", () => {
     let tomorrow: string;
