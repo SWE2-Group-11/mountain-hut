@@ -4,8 +4,7 @@ import { useAuth } from '../useAuth';
 import { destinationAfterLogin } from '../utils/loginDestination';
 import { ApiError } from '../../../api/client';
 import { Mail, Lock, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { isValidEmail } from '../utils/emailValidation';
 
 export const LoginForm: React.FC = () => {
   const { user, loading: authLoading, login } = useAuth();
@@ -32,7 +31,7 @@ export const LoginForm: React.FC = () => {
       setError('Please fill in all required fields.');
       return;
     }
-    if (!EMAIL_REGEX.test(email.trim())) {
+    if (!isValidEmail(email.trim())) {
       setError('Please enter a valid email address.');
       return;
     }

@@ -52,7 +52,7 @@ export function useAvailability() {
       }
     }
 
-    loadSlots();
+    void loadSlots();
     return () => {
       cancelled = true;
     };
