@@ -471,8 +471,10 @@ describe("DELETE /reservations/:id — cancelReservationByWarden controller", ()
         vi.mocked(notifyBookingCancelled).mockResolvedValue(undefined);
     });
 
-    it("cancels the reservation", () => {
+    it("cancels the reservation and notifies the hiker", () => {
         expect(cancelReservationByWarden(BOOKING_ID)).toBeUndefined();
+        // Why: the email is fire-and-forget, so the call is the only observable effect of the notification
+        expect(notifyBookingCancelled).toHaveBeenCalled();
     });
 
     it("throws NotFoundError for an unknown reservation and does not notify anyone", () => {

@@ -3,6 +3,7 @@ import { MAIL_FROM } from "../../config/mail-config";
 import type { MailMessage, MailSender } from "../../notifications/mail-sender";
 import { buildBookingConfirmationData, type BookingConfirmation } from "../../notifications/booking-confirmation";
 import { getBookingCancellation, notifyBookingCancelled } from "../../notifications/booking-cancellation";
+import { clearInbox, inbox } from "../fake-mail-sender";
 
 /*
  * UNIT tests for the email sent when the warden cancels a reservation.
@@ -12,6 +13,8 @@ import { getBookingCancellation, notifyBookingCancelled } from "../../notificati
 
 // Isolate the database read
 vi.mock("../../notifications/booking-confirmation", () => ({ buildBookingConfirmationData: vi.fn() }));
+// Replace the real mail sender with the shared fake, for the default sender
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 const CONFIRMATION: BookingConfirmation = {
     to: "mario@example.test",
@@ -49,6 +52,7 @@ let errorLog: string[];
 beforeEach(() => {
     sent = [];
     errorLog = [];
+    clearInbox();
     vi.mocked(buildBookingConfirmationData).mockReset();
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
         errorLog.push(args.map(String).join(" "));
@@ -92,7 +96,7 @@ describe("notifyBookingCancelled", () => {
         expect(sent).toEqual([{
             from: MAIL_FROM,
             to: "mario@example.test",
-            subject: expect.any(String),
+            subject: expect.stringContaining("MH-000007"),
             text: expect.any(String),
             html: expect.any(String),
         }]);
@@ -107,9 +111,16 @@ describe("notifyBookingCancelled", () => {
         expect(sent[0].text).toContain("12:00-13:00");
     });
 
+    it("sends through the default sender when none is given", async () => {
+        await notifyBookingCancelled(CANCELLATION);
+
+        expect(inbox).toEqual([expect.objectContaining({ to: "mario@example.test" })]);
+    });
+
     it("escapes the hiker's data in the HTML body", async () => {
         await notifyBookingCancelled({ ...CANCELLATION, hikerName: "<b>Mario</b>" }, sender);
 
+        expect(sent[0].html).toContain("&lt;b&gt;Mario&lt;/b&gt;");
         expect(sent[0].html).not.toContain("<b>Mario</b>");
     });
 
