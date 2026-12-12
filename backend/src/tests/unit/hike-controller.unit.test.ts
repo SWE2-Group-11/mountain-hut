@@ -24,8 +24,9 @@ const REQUEST: RegisterHikeRequestDTO = {
     passagePoints: ["Pian del Re", "Chiaretto lake"],
     plannedDepartureAt: "2030-06-15T09:00:00Z",
     expectedReturnAt: "2030-06-15T15:00:00Z",
+    partyMembers: [],
 };
-const SAVED = { id: 1, ...REQUEST, completedAt: null };
+const SAVED = { id: 1, ...REQUEST, completedAt: null, partySize: null };
 
 const IN_PROGRESS = "Confirm the end of the current hike before registering a new one";
 const OVERLAP = "The hike overlaps another registered hike";

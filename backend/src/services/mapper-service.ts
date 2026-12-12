@@ -15,8 +15,19 @@ import type { Reservation } from '../dao/booking-dao';
 import { minutesToTime, timeToMinutes } from './date-service';
 import type { HikeAlertRow } from '../dao/hike-alert-dao';
 import type { RequirementInput } from '../dao/dietary-requirement-dao';
-import type { HikeAlertResponseDTO, HikeResponseDTO, ActiveHikeResponseDTO, PopularHikeResponseDTO, RegisterHikeResponseDTO } from '../models/dto/hike-dto';
+import type {
+    HikeAlertResponseDTO,
+    HikeResponseDTO,
+    ActiveHikeResponseDTO,
+    PartyMemberRequestDTO,
+    PartyMemberResponseDTO,
+    PopularHikeResponseDTO,
+    RegisteredHikeResponseDTO,
+    RegisterHikeResponseDTO
+} from '../models/dto/hike-dto';
 import type { ActiveHike } from '../models/entities/active_hike';
+import type { HikePartyMember } from '../models/entities/hike_party_member';
+import type { HikeInput, UpdateHikePartyMemberInput } from '../dao/hike-dao';
 import { getHikeStatus } from '../domain/hike-rules';
 
 /**
@@ -136,6 +147,46 @@ export const hikeToResponseDTO = (hike: Hike): RegisterHikeResponseDTO => ({
     expectedReturnAt: hike.expected_return_at,
     completedAt: hike.completed_at,
 });
+
+/**
+ * Maps a HikePartyMember entity to a PartyMemberResponseDTO.
+ * @param member The HikePartyMember entity to map.
+ * @returns The corresponding PartyMemberResponseDTO.
+ */
+export const partyMemberToResponseDTO = (member: HikePartyMember): PartyMemberResponseDTO => ({
+    id: member.id,
+    fullName: member.full_name,
+    mobileNumber: member.mobile_number,
+});
+
+/**
+ * Maps a Hike entity to a RegisteredHikeResponseDTO, with its party.
+ * @param hike The Hike entity to map.
+ * @returns The corresponding RegisteredHikeResponseDTO, with the party members in insertion order.
+ */
+export const hikeWithPartyToResponseDTO = (hike: Hike): RegisteredHikeResponseDTO => ({
+    ...hikeToResponseDTO(hike),
+    partySize: hike.party_size,
+    partyMembers: hike.party_members.map(partyMemberToResponseDTO),
+});
+
+/**
+ * Maps the details of a party member in a request to the shape the DAO persists.
+ * @param member The party member of the request.
+ * @returns The member to save, with a null phone number if omitted.
+ */
+export const partyMemberDTOToInput = (member: PartyMemberRequestDTO): UpdateHikePartyMemberInput => ({
+    full_name: member.fullName,
+    mobile_number: member.mobileNumber ?? null,
+});
+
+/**
+ * Maps the party members of a request to the shape the DAO persists.
+ * @param members The party members of the request.
+ * @returns The members to save, in the same order.
+ */
+export const partyMemberDTOsToInputs = (members: PartyMemberRequestDTO[] = []): NonNullable<HikeInput["party_members"]> =>
+    members.map(partyMemberDTOToInput);
 
 /**
  * Maps a PopularHike entity to a PopularHikeResponseDTO.

@@ -67,3 +67,22 @@ export const isInProgress = (hike: HikeTimes, now: Date): boolean => {
     const status = getHikeStatus(hike, now);
     return status === "active" || status === "overdue";
 };
+
+/**
+ * Tells whether the known party members fit the declared party size.
+ * The party size counts the hiker who registers the hike, so at most `partySize - 1`
+ * other members are allowed; fewer are fine, since details may be given for part of the party.
+ * @param partySize The declared number of people, or null if not declared (then any number fits).
+ * @param memberCount The number of known party members.
+ */
+export const partyFitsSize = (partySize: number | null, memberCount: number): boolean =>
+    partySize === null || memberCount <= partySize - 1;
+
+/**
+ * Tells whether the party of a hike can still be provided or changed: only before the hike starts,
+ * while it is registered (not departed, completed or cancelled).
+ * @param hike The times of the hike.
+ * @param now The current time.
+ */
+export const canChangeParty = (hike: HikeTimes, now: Date): boolean =>
+    getHikeStatus(hike, now) === "registered";
