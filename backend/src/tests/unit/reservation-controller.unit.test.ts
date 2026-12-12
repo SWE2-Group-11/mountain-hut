@@ -520,12 +520,6 @@ describe("PATCH /reservations/:id — updateStaffReservation controller (MH-13)"
     });
 
     describe("seats", () => {
-        it("keeps the existing requirements when the field is omitted", () => {
-            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, BOOKING_ID, true, "1 shellfish allergy")]));
-
-            expect(update({ partySize: 2 }).requirements).toEqual([{ hasAllergies: true, details: "1 shellfish allergy" }]);
-        });
-
         it("keeps the seats when only the requirements change", () => {
             // An automatic reassignment would pick T1
             vi.mocked(getBooking).mockReturnValue(makeReservation([[2, 4]]));
@@ -580,6 +574,14 @@ describe("PATCH /reservations/:id — updateStaffReservation controller (MH-13)"
                 date === NEW_DATE ? [{ table_number: 5, seats: 4, free_seats: 4 }] : TABLES);
 
             expect(update({ date: NEW_DATE }).seatings).toEqual(seatsOf([5, 4]));
+        });
+    });
+
+    describe("dietary requirements", () => {
+        it("keeps the existing requirements when the field is omitted", () => {
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, BOOKING_ID, true, "1 shellfish allergy")]));
+
+            expect(update({ partySize: 2 }).requirements).toEqual([{ hasAllergies: true, details: "1 shellfish allergy" }]);
         });
     });
 
