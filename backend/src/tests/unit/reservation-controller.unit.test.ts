@@ -609,7 +609,8 @@ describe("PATCH /reservations/:id — updateStaffReservation controller (MH-13)"
 
             expect(update({ partySize: 2 })).toMatchObject({ id: BOOKING_ID, partySize: 2 });
         });
-   });
+    });
+});
    
 describe("DELETE /reservations/:id — cancelReservationByWarden controller", () => {
     const CANCELLATION = {
