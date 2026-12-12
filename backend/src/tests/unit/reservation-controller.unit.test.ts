@@ -5,15 +5,15 @@ import { BadRequestError } from "../../models/errors/badrequest-error";
 import { ConflictError } from "../../models/errors/conflict-error";
 import { notifyBookingCreated } from "../../notifications/booking-confirmation";
 import { DietaryRequirement } from "../../models/entities/dietary_requirement";
-import { cancelReservation, createReservation, updateReservation } from "../../controllers/reservation-controller";
+import { cancelReservation, createReservation, updateReservation, updateStaffReservation } from "../../controllers/reservation-controller";
 import { getSlot } from "../../dao/slot-dao";
 import {
-    saveBooking, hasBookingInSlot, getBooking, getActiveBookingsByHiker,
+    saveBooking, hasBookingInSlot, getBooking, getActiveBookingsByHiker, getTablesAvailability,
     getBookingAvailability, insertSeatings, deleteBooking, type Reservation,
 } from "../../dao/booking-dao";
 import { replaceRequirements } from "../../dao/dietary-requirement-dao";
 import { inTransaction } from "../../database/database";
-import { RequirementDTO, type CreateReservationRequestDTO, type UpdateReservationRequestDTO } from "../../models/dto/reservation-dto";
+import { RequirementDTO, type CreateReservationRequestDTO, type UpdateReservationRequestDTO, type UpdateStaffReservationRequestDTO } from "../../models/dto/reservation-dto";
 import { NotFoundError } from "../../models/errors/notfound-error";
 import { ForbiddenError } from "../../models/errors/forbidden-error";
 import { Booking } from "../../models/entities/booking";
@@ -25,6 +25,7 @@ vi.mock("../../dao/booking-dao", () => ({
     hasBookingInSlot: vi.fn(), saveBooking: vi.fn(), getBooking: vi.fn(),
     getActiveBookingsByHiker: vi.fn(), getBookingAvailability: vi.fn(),
     deleteSeatings: vi.fn(), insertSeatings: vi.fn(), deleteBooking: vi.fn(),
+    getTablesAvailability: vi.fn(),
 }));
 vi.mock("../../dao/dietary-requirement-dao", () => ({ replaceRequirements: vi.fn() }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
@@ -47,6 +48,24 @@ function makeSeating(tableNumber: number, assignedSeats: number): SeatedAt {
         BOOKING_ID, DAY, START_TIME, tableNumber, assignedSeats,
     );
 }
+
+/** The seatings as the response shows them, from [table, seats] pairs. */
+const seatsOf = (...pairs: [number, number][]) =>
+    pairs.map(([table_number, assigned_seats]) => ({ table_number, assigned_seats }));
+
+/** A reservation of the slot, with the given seats ([table, seats] pairs), requirements and hiker (null: temporary hiker). */
+const makeReservation = (
+    seats: [number, number][] = [[1, 4]],
+    requirements: DietaryRequirement[] = [],
+    hikerId: number | null = HIKER_ID,
+): Reservation => ({
+    booking: new Booking(BOOKING_ID, hikerId),
+    date: DAY,
+    start_time: START_TIME,
+    party_size: seats.reduce((sum, [, n]) => sum + n, 0),
+    seatings: seats.map(([t, n]) => makeSeating(t, n)),
+    dietary_requirements: requirements,
+});
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -190,26 +209,10 @@ describe("POST /reservations — createReservation controller", () => {
 
 
 describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () => {
-    const RES_ID = BOOKING_ID;
     const NEW_DATE = "2030-06-16";
     const NEW_START = "19:30";
 
-    const seatsOf = (...pairs: [number, number][]) => pairs.map(([table_number, assigned_seats]) => ({ table_number, assigned_seats }));
-
-    const makeReservation = (
-        seats: [number, number][] = [[1, 4]],
-        requirements: DietaryRequirement[] = [],
-        hikerId = HIKER_ID,
-    ): Reservation => ({
-        booking: new Booking(RES_ID, hikerId),
-        date: DAY,
-        start_time: START_TIME,
-        party_size: seats.reduce((sum, [, n]) => sum + n, 0),
-        seatings: seats.map(([t, n]) => makeSeating(t, n)),
-        dietary_requirements: requirements,
-    });
-
-    const update = (request: UpdateReservationRequestDTO) => updateReservation(HIKER_ID, RES_ID, request);
+    const update = (request: UpdateReservationRequestDTO) => updateReservation(HIKER_ID, BOOKING_ID, request);
 
     beforeEach(() => {
         // The reservation (15 Jun 12:00 Rome) can be changed until 13 Jun 10:00Z
@@ -321,7 +324,7 @@ describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () 
             const response = update({ date: NEW_DATE, slot: NEW_START });
 
             expect(response).toEqual({
-                id: RES_ID, date: NEW_DATE, slot: NEW_START, partySize: 4,
+                id: BOOKING_ID, date: NEW_DATE, slot: NEW_START, partySize: 4,
                 seatings: seatsOf([2, 4]), requirements: [], menu,
             });
         });
@@ -343,7 +346,7 @@ describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () 
 
     describe("dietary requirements", () => {
         it("returns the replaced requirements", () => {
-            vi.mocked(replaceRequirements).mockReturnValue([new DietaryRequirement(5, RES_ID, true, "Peanuts")]);
+            vi.mocked(replaceRequirements).mockReturnValue([new DietaryRequirement(5, BOOKING_ID, true, "Peanuts")]);
 
             const response = update({ requirements: [{ hasAllergies: true, details: "Peanuts" }] });
 
@@ -352,7 +355,7 @@ describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () 
         });
 
         it("removes all the requirements when an empty list is given", () => {
-            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, RES_ID, false, "2 vegetarians")]));
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, BOOKING_ID, false, "2 vegetarians")]));
 
             const response = update({ requirements: [] });
 
@@ -360,7 +363,7 @@ describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () 
         });
 
         it("keeps the existing requirements when the field is omitted", () => {
-            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, RES_ID, true, "1 shellfish allergy")]));
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, BOOKING_ID, true, "1 shellfish allergy")]));
 
             const response = update({ partySize: 2 });
 
@@ -410,7 +413,7 @@ describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () 
         it("returns the response without waiting for the notification promise", () => {
             vi.mocked(notifyBookingChanged).mockReturnValue(new Promise<void>(() => {}));
 
-            expect(update({ partySize: 2 })).toMatchObject({ id: RES_ID, partySize: 2 });
+            expect(update({ partySize: 2 })).toMatchObject({ id: BOOKING_ID, partySize: 2 });
         });
     });
 });
@@ -418,17 +421,6 @@ describe("PATCH /reservations/:id — updateReservation controller (MH-06)", () 
 
 describe("DELETE /reservations/:id — cancelReservation controller", () => {
     const OTHER_HIKER_ID = 99;
-
-    function makeReservation(hikerId = HIKER_ID): Reservation {
-        return {
-            booking: new Booking(BOOKING_ID, hikerId),
-            date: DAY,
-            start_time: START_TIME,
-            party_size: 4,
-            seatings: [makeSeating(1, 4)],
-            dietary_requirements: [],
-        } as Reservation;
-    }
 
     beforeEach(() => {
         vi.mocked(getBooking).mockReturnValue(makeReservation());
@@ -442,7 +434,7 @@ describe("DELETE /reservations/:id — cancelReservation controller", () => {
     });
 
     it("throws ForbiddenError for another hiker's reservation", () => {
-        vi.mocked(getBooking).mockReturnValue(makeReservation(OTHER_HIKER_ID));
+        vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [], OTHER_HIKER_ID));
 
         expect(() => cancelReservation(HIKER_ID, BOOKING_ID)).toThrow(ForbiddenError);
     });
@@ -451,5 +443,167 @@ describe("DELETE /reservations/:id — cancelReservation controller", () => {
         vi.mocked(deleteBooking).mockReturnValue(false);
 
         expect(() => cancelReservation(HIKER_ID, BOOKING_ID)).toThrow(ConflictError);
+    });
+});
+
+describe("PATCH /reservations/:id — updateStaffReservation controller (MH-13)", () => {
+    const NEW_DATE = "2030-06-16";
+
+    // Free seats once the reservation's own seats are released: T1 = 4, T2 = 4, T3 = 6, T4 = 2
+    const TABLES = [
+        { table_number: 1, seats: 4, free_seats: 4 },
+        { table_number: 2, seats: 4, free_seats: 4 },
+        { table_number: 3, seats: 6, free_seats: 6 },
+        { table_number: 4, seats: 2, free_seats: 2 },
+    ];
+
+    const update = (request: UpdateStaffReservationRequestDTO) => updateStaffReservation(BOOKING_ID, request);
+
+    beforeEach(() => {
+        vi.mocked(getBooking).mockReturnValue(makeReservation());
+        vi.mocked(getSlot).mockImplementation((date, start) => new Slot(date, start, 60));
+        vi.mocked(getTablesAvailability).mockReturnValue(TABLES);
+        vi.mocked(insertSeatings).mockImplementation(((id: number, date: string, start: string, assignment: { table_number: number; assigned_seats: number }[]) =>
+            assignment.map((a) => new SeatedAt(id, date, start, a.table_number, a.assigned_seats))) as any);
+        vi.mocked(replaceRequirements).mockReturnValue([]);
+        vi.mocked(notifyBookingChanged).mockResolvedValue(undefined);
+    });
+
+    describe("preconditions", () => {
+        it("allows a change after the hiker's 48 hour deadline, until the slot starts", () => {
+            expect(() => update({ requirements: [] })).not.toThrow();
+        });
+
+        it("throws NotFoundError when the reservation does not exist", () => {
+            vi.mocked(getBooking).mockReturnValue(null);
+
+            expect(() => update({ partySize: 2 })).toThrow(NotFoundError);
+        });
+
+        it("rejects a change once the original slot has started", () => {
+            // The original slot (10:00Z) has started; the requested one (16 Jun) has not
+            vi.setSystemTime(new Date("2030-06-15T10:00:00Z"));
+
+            expect(() => update({ date: NEW_DATE })).toThrow(BadRequestError);
+        });
+
+        it("throws NotFoundError when the requested slot does not exist", () => {
+            vi.mocked(getSlot).mockReturnValue(null);
+
+            expect(() => update({ date: NEW_DATE })).toThrow(NotFoundError);
+        });
+
+        it("rejects a move to a slot that has already started", () => {
+            // 15 Jun 09:00 Rome = 07:00Z, which is now
+            expect(() => update({ slot: "09:00" })).toThrow(BadRequestError);
+        });
+
+        it("rejects a move to a slot where the hiker already has another booking", () => {
+            vi.mocked(hasBookingInSlot).mockImplementation((_hikerId, date) => date === NEW_DATE);
+
+            expect(() => update({ date: NEW_DATE })).toThrow(ConflictError);
+        });
+
+        it("moves a temporary hiker's booking without the duplicate check, as they have no account", () => {
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [], null));
+            vi.mocked(hasBookingInSlot).mockReturnValue(true);
+
+            expect(update({ date: NEW_DATE }).date).toBe(NEW_DATE);
+        });
+
+        it("does not check for duplicates when the slot does not change", () => {
+            // The real DAO would find the reservation itself
+            vi.mocked(hasBookingInSlot).mockReturnValue(true);
+
+            expect(update({ partySize: 2 }).partySize).toBe(2);
+        });
+    });
+
+    describe("seats", () => {
+        it("keeps the existing requirements when the field is omitted", () => {
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [new DietaryRequirement(1, BOOKING_ID, true, "1 shellfish allergy")]));
+
+            expect(update({ partySize: 2 }).requirements).toEqual([{ hasAllergies: true, details: "1 shellfish allergy" }]);
+        });
+
+        it("keeps the seats when only the requirements change", () => {
+            // An automatic reassignment would pick T1
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[2, 4]]));
+
+            expect(update({ requirements: [] }).seatings).toEqual(seatsOf([2, 4]));
+        });
+
+        it("assigns the seats with the MH-01 rules when no seatings are given", () => {
+            // A party of 2 goes to the smallest table that fits: T4
+            expect(update({ partySize: 2 }).seatings).toEqual(seatsOf([4, 2]));
+        });
+
+        it("refuses with ConflictError when the slot has not enough free seats", () => {
+            expect(() => update({ partySize: 99 })).toThrow(ConflictError);
+        });
+
+        it("uses the tables chosen by the staff", () => {
+            expect(update({ seatings: seatsOf([2, 4]) }).seatings).toEqual(seatsOf([2, 4]));
+        });
+
+        it.each([
+            { label: "add up to less than the party size", seatings: seatsOf([2, 3]) },
+            { label: "add up to more than the party size", seatings: seatsOf([3, 5]) },
+            { label: "use a table that is not in the slot", seatings: seatsOf([9, 4]) },
+            { label: "use more tables than needed", seatings: seatsOf([1, 2], [2, 2]) },
+        ])("rejects with BadRequestError chosen seatings that $label", ({ seatings }) => {
+            expect(() => update({ seatings })).toThrow(BadRequestError);
+        });
+
+        it("rejects with ConflictError a chosen table without enough free seats", () => {
+            expect(() => update({ seatings: seatsOf([4, 4]) })).toThrow(ConflictError);
+        });
+
+        it("accepts chosen seatings that add up to the new party size", () => {
+            // The reservation has 4 people; the request changes them to 2
+            expect(update({ partySize: 2, seatings: seatsOf([4, 2]) }).seatings).toEqual(seatsOf([4, 2]));
+        });
+
+        it("rejects with BadRequestError chosen seatings that add up to the old party size", () => {
+            // The reservation has 4 people; the request changes them to 2
+            expect(() => update({ partySize: 2, seatings: seatsOf([1, 4]) })).toThrow(BadRequestError);
+        });
+
+        it("accepts chosen seatings with as many tables as the automatic assignment", () => {
+            // The automatic assignment of 8 is T3 + T4: two tables, like the staff's choice
+            expect(update({ partySize: 8, seatings: seatsOf([1, 4], [2, 4]) }).seatings)
+                .toEqual(seatsOf([1, 4], [2, 4]));
+        });
+
+        it("assigns the seats among the tables of the requested slot", () => {
+            vi.mocked(getTablesAvailability).mockImplementation((date) =>
+                date === NEW_DATE ? [{ table_number: 5, seats: 4, free_seats: 4 }] : TABLES);
+
+            expect(update({ date: NEW_DATE }).seatings).toEqual(seatsOf([5, 4]));
+        });
+    });
+
+    describe("notifications", () => {
+        it("notifies a registered hiker", () => {
+            update({ partySize: 2 });
+
+            // Why: the email is fire-and-forget, so the call is the only observable effect
+            expect(notifyBookingChanged).toHaveBeenCalled();
+        });
+
+        it("does not notify a temporary hiker, who has no email", () => {
+            vi.mocked(getBooking).mockReturnValue(makeReservation([[1, 4]], [], null));
+
+            update({ partySize: 2 });
+
+            // Why: same as above
+            expect(notifyBookingChanged).not.toHaveBeenCalled();
+        });
+
+        it("returns the response without waiting for the notification", () => {
+            vi.mocked(notifyBookingChanged).mockReturnValue(new Promise<void>(() => {}));
+
+            expect(update({ partySize: 2 })).toMatchObject({ id: BOOKING_ID, partySize: 2 });
+        });
     });
 });
