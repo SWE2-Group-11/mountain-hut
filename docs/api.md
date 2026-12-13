@@ -260,7 +260,7 @@ Base URL: `http://localhost:3000/api/v1`
 - **Authentication:** required
 - **Permissions:** hiker
 - **Responses:**
-  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt` and `status`, one of:
+  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`, `partySize` (`null` if not declared), `partyMembers` (each with `id`, `fullName` and `mobileNumber`, `null` if not provided; `[]` if none) and `status`, one of:
     - `registered`: not departed yet;
     - `active`: departed and not confirmed yet;
     - `overdue`: active, and the expected return time has passed;
@@ -272,7 +272,7 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### POST /hikes - Register a hike
 
-- **Description:** registers a planned hike for the authenticated hiker before departure
+- **Description:** registers a planned hike for the authenticated hiker before departure, optionally with the size of the party and the details of the known party members
 - **Authentication:** required
 - **Permissions:** hiker
 - **Request body:**
@@ -281,13 +281,18 @@ Base URL: `http://localhost:3000/api/v1`
   - `passagePoints`: optional array of non-blank strings, in route order. Defaults to `[]`
   - `plannedDepartureAt`: required future departure time in UTC, formatted `YYYY-MM-DDTHH:mm:ssZ`
   - `expectedReturnAt`: required expected return time in the same format, later than `plannedDepartureAt`
+  - `partySize`: optional positive integer, number of people taking part, the hiker included. If omitted, the party size is unknown
+  - `partyMembers`: optional array of the known party members other than the hiker, possibly only some of them. Defaults to `[]`. If `partySize` is given, at most `partySize - 1` members
+    - `fullName`: required non-blank string, name and surname
+    - `mobileNumber`: optional non-blank string, or `null`
 - **Responses:**
-  - `201 Created`: returns the registered hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`). `completedAt` is `null`
-  - `400 Bad Request`: malformed JSON, missing or invalid fields, or the planned departure time has already been reached
+  - `201 Created`: returns the registered hike (`id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`, `partySize`, `partyMembers`). `completedAt` is `null`; `partySize` is `null` if omitted; each party member includes `id`, `fullName` and `mobileNumber` (`null` if not provided)
+  - `400 Bad Request`: malformed JSON, missing or invalid fields, the planned departure time has already been reached, or more party members than `partySize - 1`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required role or must change their password
   - `409 Conflict`: the hiker has a hike in progress (departed and not confirmed yet, overdue included), or the new hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored)
   - `500 Internal Server Error`: unexpected server error
+- **Note:** adding a party member or changing a member's details after registration (`addPartyMember` and `updatePartyMember` in the hike controller) has no endpoint yet: the routes are planned in MH-357
 
 ### GET /hikes/popular - Get predefined hikes
 
