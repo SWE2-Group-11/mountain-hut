@@ -69,3 +69,12 @@ export const expectOnlyNextConfirmation = async (newHiker: TestAgent, date: stri
     await vi.waitFor(() => expect(inbox.map((message) => message.to)).toContain(NEW_HIKER));
     expect(inbox.map((message) => message.to)).toEqual([NEW_HIKER]);
 };
+
+/** The ErrorDTO body of an error response. */
+export const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
+
+/** The free seats of a slot, as GET /slots shows them, or undefined if the slot does not exist. */
+export const availableSeats = async (date: string, slot: string): Promise<number | undefined> => {
+    const res = await request(app).get("/api/v1/slots").query({ date });
+    return res.body.find((s: { start_time: string }) => s.start_time === slot)?.available_seats;
+};

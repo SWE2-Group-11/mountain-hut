@@ -97,7 +97,7 @@ export function useReservation() {
       }
     }
 
-    loadSlots();
+    void loadSlots();
     return () => {
       cancelled = true;
     };

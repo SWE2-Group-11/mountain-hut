@@ -98,6 +98,26 @@ export type UpdateReservationRequestDTO = z.infer<typeof UpdateReservationReques
 
 export type UpdateReservationResponseDTO = ReservationWithMenuResponseDTO;
 
+const StaffSeatingAssignmentSchema = z.object({
+    table_number: z.number().int().positive(),
+    assigned_seats: z.number().int().positive(),
+});
+
+export const UpdateStaffReservationRequestSchema = CreateReservationRequestSchema
+    .partial()
+    .extend({
+        seatings: z.array(StaffSeatingAssignmentSchema).min(1).refine(
+            (seatings) => new Set(seatings.map((seating) => seating.table_number)).size === seatings.length,
+            { message: "Each table can appear only once." }
+        ).optional(),
+    })
+    .refine(
+        (request) => Object.values(request).some((value) => value !== undefined),
+        { message: "At least one field must be provided for update." }
+    );
+
+export type UpdateStaffReservationRequestDTO = z.infer<typeof UpdateStaffReservationRequestSchema>;
+
 /**
  * Validation schema for the path parameters identifying a reservation.
  * Used in PATCH and DELETE /reservations/:reservationId

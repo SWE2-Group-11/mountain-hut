@@ -22,7 +22,7 @@ DAOs and DTOs have no tests on their own: coverage will come from integration te
 
 ### Unit tests
 
-Unit tests cover business logic expressed inside `backend/src/domain/` and `backend/src/controllers/`, along shared utilities in `backend/src/services/` and email delivery in `backend/src/notifications/`. Other layers are skipped because they contain trivial logic that is covered by integration and E2E tests.
+Unit tests cover business logic expressed inside `backend/src/domain/` and `backend/src/controllers/`, along shared utilities in `backend/src/services/` and email delivery in `backend/src/notifications/`. Not every file inside `backend/src/services/` is tested (you can find coverage exclusion inside [vitest config](/backend/vitest.config.mts)) as most of them are function without any real logic inside them. Other layers are skipped because they contain trivial logic that is covered by integration and E2E tests.
 
 Unit tests need to mock collaborators of the unit being tested. They should not test how collaborators are used: no assertion on how many times a collaborator has been called or on its input parameters. Assert only on what the unit returns or throws, to avoid coupling tests with the code itself.
 

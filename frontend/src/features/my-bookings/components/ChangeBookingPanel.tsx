@@ -27,7 +27,7 @@ export const ChangeBookingPanel: React.FC<ChangeBookingPanelProps> = ({ booking,
     // A form, so that Enter in any field saves the changes, like the button does
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        change.save();
+        void change.save();
     };
 
     return (

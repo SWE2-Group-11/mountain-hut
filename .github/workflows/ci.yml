@@ -24,7 +24,9 @@ jobs:
           cache-dependency-path: ./backend/package-lock.json
 
       - name: Install Backend Dependencies
-        run: npm ci
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild better-sqlite3 esbuild
 
       - name: Run Backend Linter (Oxlint)
         run: npm run lint
@@ -52,7 +54,7 @@ jobs:
           cache-dependency-path: ./frontend/package-lock.json
 
       - name: Install Frontend Dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Run Frontend Linter (Oxlint)
         run: npm run lint
@@ -77,13 +79,15 @@ jobs:
           cache-dependency-path: ./e2e/package-lock.json
 
       - name: Install Backend Dependencies
-        run: npm ci --prefix ../backend
+        run: 	|
+          npm ci --prefix ../backend --ignore-scripts
+          npm rebuild --prefix ../backend better-sqlite3 esbuild
 
       - name: Install Frontend Dependencies
-        run: npm ci --prefix ../frontend
+        run: npm ci --prefix ../frontend --ignore-scripts
 
       - name: Install E2E Dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Install Playwright Browsers
         run: ./node_modules/.bin/playwright install chromium

@@ -39,7 +39,7 @@ flowchart TD
 | `models/errors/` | `AppError` and subclasses |
 | `services/` | Helpers: entity → DTO mapping, error → response, authentication |
 | `database/` | DB connection and reset (`database.ts`), SQL file loading (`sql-files.ts`), demo data seed (`seed/`) and schema scripts (`sql/`) |
-| `notifications/` | Outgoing emails: templates, building their data, sending (fire-and-forget) |
+| `notifications/` | Outgoing emails and the periodic missing-hiker alert check |
 | `config/` | Configuration from environment variables |
 | `tests/` | Vitest + Supertest tests |
 

@@ -4,7 +4,7 @@ import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { clearInbox, emailsTo } from "../fake-mail-sender";
 import {
-    resetTestDatabase, dayFromToday, huTime, loginAs,
+    availableSeats, resetTestDatabase, dayFromToday, huTime, loginAs,
     MARIO, LAURA, EMPLOYEE, WARDEN, ALPINE_MENU, DINNER_MENU,
 } from "../helpers";
 
@@ -57,11 +57,6 @@ const setNow = (at: Date = NOW) => {
 const reservationOf = async (hiker: TestAgent, id: number) => {
     const res = await hiker.get(RESERVATIONS_URL);
     return res.body.find((r: { id: number }) => r.id === id);
-};
-
-const availableSeats = async (date: string, slot: string): Promise<number | undefined> => {
-    const res = await request(app).get(SLOTS_URL).query({ date });
-    return res.body.find((s: { start_time: string }) => s.start_time === slot)?.available_seats;
 };
 
 /**
@@ -170,20 +165,14 @@ describe("PATCH /api/v1/reservations/:reservationId", () => {
             expect(email.text).toContain("Party size: 3 people");
         });
 
-        it("an employee gets 403 and the booking is unchanged", async () => {
-            const res = await employee.patch(`${RESERVATIONS_URL}/1`).send({ partySize: 1 });
+        it.each([
+            ["an employee", () => employee],
+            ["a warden", () => warden],
+        ])("%s can change any hiker's booking", async (_role, agent) => {
+            const res = await agent().patch(`${RESERVATIONS_URL}/1`).send({ partySize: 1 });
 
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
-            await expectBooking1Unchanged();
-        });
-
-        it("a warden gets 403 and the booking is unchanged", async () => {
-            const res = await warden.patch(`${RESERVATIONS_URL}/1`).send({ partySize: 1 });
-
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
-            await expectBooking1Unchanged();
+            expect(res.status).toBe(200);
+            expect((await reservationOf(mario, 1)).partySize).toBe(1);
         });
 
         it("answers 403 when the booking belongs to another hiker", async () => {

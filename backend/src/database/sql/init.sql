@@ -100,8 +100,20 @@ CREATE TABLE hike (
     expected_return_at   TEXT    NOT NULL CHECK (expected_return_at IS strftime('%Y-%m-%dT%H:%M:%SZ', expected_return_at)),
     -- Before planned_departure_at it means the hike was cancelled
     completed_at         TEXT             CHECK (completed_at IS NULL OR completed_at IS strftime('%Y-%m-%dT%H:%M:%SZ', completed_at)),
+    party_size INTEGER CHECK (party_size IS NULL OR (typeof(party_size) = 'integer' AND party_size >= 1)),
     CHECK (expected_return_at > planned_departure_at)
 );
+
+-- Members of a registered hike
+CREATE TABLE hike_party_member (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    hike_id           INTEGER NOT NULL REFERENCES hike(id) ON DELETE CASCADE,
+    full_name         TEXT    NOT NULL CHECK (trim(full_name) <> ''),
+    mobile_number     TEXT
+);
+
+-- Index to speed up queries for members of a hike
+CREATE INDEX idx_hike_party_member_hike_id ON hike_party_member (hike_id);
 
 -- Intermediate passage points of a registered hike, in route order
 CREATE TABLE passage_point (

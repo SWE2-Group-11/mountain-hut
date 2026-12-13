@@ -5,7 +5,7 @@ import { app } from "../../app";
 import { toTimestamp } from "../../services/date-service";
 import {
     resetTestDatabase, loginAs, createHikerWithoutBookings,
-    MARIO, LAURA, EMPLOYEE, WARDEN, NEW_HIKER,
+    MARIO, LAURA, EMPLOYEE, WARDEN, NEW_HIKER, errorBody
 } from "../helpers";
 
 /*
@@ -33,8 +33,6 @@ const hikeRequest = (departure: number, back: number) => ({
     plannedDepartureAt: at(departure),
     expectedReturnAt: at(back),
 });
-
-const errorBody = (code: number) => ({ code, name: expect.any(String), message: expect.any(String) });
 
 /** The hikes of the hiker behind `agent`, read through the API. */
 const hikesOf = async (agent: TestAgent) => (await agent.get(HIKES_URL)).body;

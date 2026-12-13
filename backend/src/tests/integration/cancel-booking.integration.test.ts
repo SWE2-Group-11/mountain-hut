@@ -4,7 +4,7 @@ import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
 import { db } from "../../database/database";
 import {
-    resetTestDatabase, dayFromToday, huTime, loginAs,
+    availableSeats, resetTestDatabase, dayFromToday, huTime, loginAs,
     MARIO, LAURA, EMPLOYEE, WARDEN, ALPINE_MENU, DINNER_MENU,
 } from "../helpers";
 
@@ -24,7 +24,6 @@ import {
  */
 
 const RESERVATIONS_URL = "/api/v1/reservations";
-const SLOTS_URL = "/api/v1/slots";
 
 // Computed once with the real clock: a faked clock would otherwise shift dayFromToday
 const D1 = dayFromToday(1);
@@ -35,10 +34,7 @@ let laura: TestAgent;
 let employee: TestAgent;
 let warden: TestAgent;
 
-const availableSeats = async (date: string, slot: string): Promise<number | undefined> => {
-    const res = await request(app).get(SLOTS_URL).query({ date });
-    return res.body.find((s: { start_time: string }) => s.start_time === slot)?.available_seats;
-};
+vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 // Mario's seed bookings as GET /reservations shows them
 const BOOKING_1 = {
@@ -99,12 +95,12 @@ describe("DELETE /api/v1/reservations/:reservationId", () => {
             await expectMarioBookingsIntact();
         });
 
-        it("a warden gets 403 and no booking is deleted", async () => {
+        it("a warden cancels any hiker's booking", async () => {
             const res = await warden.delete(`${RESERVATIONS_URL}/1`);
 
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ code: 403, name: expect.any(String), message: expect.any(String) });
-            await expectMarioBookingsIntact();
+            expect(res.status).toBe(204);
+            const own = await mario.get(RESERVATIONS_URL);
+            expect(own.body.map((booking: { id: number }) => booking.id)).toEqual([3]);
         });
 
         it("answers 403 when the booking belongs to another hiker", async () => {
