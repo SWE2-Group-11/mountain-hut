@@ -12,12 +12,7 @@ export type HikeInput = {
     planned_departure_at: string;   // UTC, YYYY-MM-DDTHH:MM:SSZ
     expected_return_at: string;     // UTC, YYYY-MM-DDTHH:MM:SSZ, after planned_departure_at
     party_size?: number | null;     // optional, positive integer, validated by the caller
-    party_members?: HikePartyMemberInput[] | null; // optional, names of the party members, validated by the caller
-};
-
-type HikePartyMemberInput = {
-    full_name: string;
-    mobile_number?: string | null;
+    party_members?: UpdateHikePartyMemberInput[] | null; // optional, names of the party members, validated by the caller
 };
 
 const toPartyMember = (row: HikePartyMember): HikePartyMember =>
@@ -284,6 +279,17 @@ export const updateHikePartyMember = (
          SET full_name = ?, mobile_number = ?
          WHERE hike_id = ? AND id = ?`
     ).run(input.full_name, input.mobile_number, hike_id, member_id).changes > 0;
+
+/**
+ * Adds a member to the party of the specified hike.
+ * The caller validates ownership, hike status, party size and member details.
+ */
+export const addHikePartyMember = (hike_id: number, input: UpdateHikePartyMemberInput): void => {
+    db.prepare<[number, string, string | null]>(
+        `INSERT INTO hike_party_member (hike_id, full_name, mobile_number)
+         VALUES (?, ?, ?)`
+    ).run(hike_id, input.full_name, input.mobile_number);
+};
 
 /**
  * Marks a hike as completed, or as cancelled if `completed_at` is before its

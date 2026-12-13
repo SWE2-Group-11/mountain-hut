@@ -32,12 +32,13 @@ const ACCOUNTS_URL = "/api/v1/accounts";
 
 type HikeStatus = "registered" | "active" | "overdue" | "completed" | "cancelled";
 
-// The seed hikes as this endpoint returns them: the shared seed fields, completedAt and the state.
-const MARIO_ACTIVE = { ...SEED_ACTIVE_HIKE, completedAt: null, status: "active" };
-const LAURA_REGISTERED = { ...SEED_REGISTERED_HIKE, completedAt: null, status: "registered" };
-const LAURA_OVERDUE = { ...SEED_OVERDUE_HIKE, completedAt: null, status: "overdue" };
-const MARIO_COMPLETED = { ...SEED_COMPLETED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), status: "completed" };
-const MARIO_CANCELLED = { ...SEED_CANCELLED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), status: "cancelled" };
+// The seed hikes as this endpoint returns them: the shared seed fields, completedAt, the party
+// (the seed declares no party size and no members) and the state.
+const MARIO_ACTIVE = { ...SEED_ACTIVE_HIKE, completedAt: null, partySize: null, partyMembers: [], status: "active" };
+const LAURA_REGISTERED = { ...SEED_REGISTERED_HIKE, completedAt: null, partySize: null, partyMembers: [], status: "registered" };
+const LAURA_OVERDUE = { ...SEED_OVERDUE_HIKE, completedAt: null, partySize: null, partyMembers: [], status: "overdue" };
+const MARIO_COMPLETED = { ...SEED_COMPLETED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), partySize: null, partyMembers: [], status: "completed" };
+const MARIO_CANCELLED = { ...SEED_CANCELLED_HIKE, completedAt: expect.stringMatching(TIMESTAMP), partySize: null, partyMembers: [], status: "cancelled" };
 
 type HikeBody = {
     id: number;

@@ -27,7 +27,7 @@ import type {
 } from '../models/dto/hike-dto';
 import type { ActiveHike } from '../models/entities/active_hike';
 import type { HikePartyMember } from '../models/entities/hike_party_member';
-import type { HikeInput, UpdateHikePartyMemberInput } from '../dao/hike-dao';
+import type { UpdateHikePartyMemberInput } from '../dao/hike-dao';
 import { getHikeStatus } from '../domain/hike-rules';
 
 /**
@@ -185,7 +185,7 @@ export const partyMemberDTOToInput = (member: PartyMemberRequestDTO): UpdateHike
  * @param members The party members of the request.
  * @returns The members to save, in the same order.
  */
-export const partyMemberDTOsToInputs = (members: PartyMemberRequestDTO[] = []): NonNullable<HikeInput["party_members"]> =>
+export const partyMemberDTOsToInputs = (members: PartyMemberRequestDTO[]): UpdateHikePartyMemberInput[] =>
     members.map(partyMemberDTOToInput);
 
 /**
@@ -243,12 +243,12 @@ export const hikeAlertToResponseDTO = (alert: HikeAlertRow): HikeAlertResponseDT
 });
 
 /**
- * Maps a Hike entity to a HikeResponseDTO, with its state at the given time.
+ * Maps a Hike entity to a HikeResponseDTO, with its party and its state at the given time.
  * @param hike The Hike entity to map.
  * @param now The time the state is computed at.
  * @returns The corresponding HikeResponseDTO.
  */
 export const hikeWithStatusToResponseDTO = (hike: Hike, now: Date): HikeResponseDTO => ({
-    ...hikeToResponseDTO(hike),
+    ...hikeWithPartyToResponseDTO(hike),
     status: getHikeStatus(hike, now),
 });
