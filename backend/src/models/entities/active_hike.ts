@@ -1,3 +1,5 @@
+import type { HikePartyMember } from "./hike_party_member";
+
 export class ActiveHike {
     public id: number;
     public hiker_id: number;
@@ -10,6 +12,10 @@ export class ActiveHike {
     public planned_departure_at: string;
     public expected_return_at: string;
     public overdue: boolean;
+    public hiker_email: string;
+    public hiker_notes: string | null;
+    public party_size: number | null;            // declared total, hiker included; null if not declared
+    public party_members: HikePartyMember[];     // the other known members, in insertion order
 
     constructor(
         id: number,
@@ -22,7 +28,11 @@ export class ActiveHike {
         passage_points: string[],
         planned_departure_at: string,
         expected_return_at: string,
-        overdue: boolean
+        overdue: boolean,
+        hiker_email: string,
+        hiker_notes: string | null,
+        party_size: number | null,
+        party_members: HikePartyMember[]
     ) {
         this.id = id;
         this.hiker_id = hiker_id;
@@ -35,5 +45,9 @@ export class ActiveHike {
         this.planned_departure_at = planned_departure_at;
         this.expected_return_at = expected_return_at;
         this.overdue = overdue;
+        this.hiker_email = hiker_email;
+        this.hiker_notes = hiker_notes;
+        this.party_size = party_size;
+        this.party_members = party_members;
     }
 }
