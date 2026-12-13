@@ -13,6 +13,7 @@ import hikerRouter from "./routes/hike-route";
 
 // Init express
 export const app = express();
+app.disable("x-powered-by");
 
 // Middlewares
 app.use(morgan("dev"));

@@ -42,6 +42,8 @@ The whole system runs in a single Docker image: web application, REST API and Ma
    chmod 600 .env seed-accounts.json
    ```
 
+   The container runs as `node` (UID and GID `1000`). This user needs read access to `seed-accounts.json` on first start and after a database reset. On Linux with Docker's default UID mapping, if the file has a different owner, grant read access specifically to UID `1000` with `setfacl -m u:1000:r seed-accounts.json` on a filesystem that supports ACLs. Keep the mount read-only.
+
 4. Start the container from the same folder:
 
    ```bash
@@ -112,6 +114,19 @@ Only the dates and times change: slots and bookings always start from the day of
 | Stop / start | `docker stop mountain-hut` / `docker start mountain-hut` |
 | Run a specific release | Replace `latest` with its version in step 4, e.g. `1.0.0` |
 | Reset the database (deletes all data) | `docker rm -f mountain-hut && docker volume rm mountain-hut-data`, then repeat step 4 |
+
+#### Upgrade an existing volume from a release that ran as root
+
+The `node` user needs write access to `/app/data` and the existing SQLite files. If the `mountain-hut-data` volume is still owned by root, back it up and stop the old container. With the target image already pulled or built, update the ownership of the existing volume.
+
+```bash
+docker stop mountain-hut
+docker run --rm --user 0:0 \
+  --mount type=volume,source=mountain-hut-data,target=/app/data \
+  --entrypoint chown ghcr.io/swe2-group-11/mountain-hut:latest -R 1000:1000 /app/data
+```
+
+Remove the stopped container with `docker rm mountain-hut` and repeat step 4 using the same volume. For a Compose installation, start the updated service with `docker compose up -d`. A new volume gets its permissions from the image.
 
 ## Development
 
@@ -191,6 +206,12 @@ Every time, with Docker running and ports 3000 and 5173 free (stop the `mountain
 ```bash
 cd e2e
 npm test
+```
+
+If Docker is installed in a different location from the platform default, set `E2E_DOCKER_BIN` to the absolute path of the Docker executable used to clean up Mailpit after the tests. On Linux or macOS you can set it for one run from `e2e/`.
+
+```bash
+E2E_DOCKER_BIN=/absolute/path/to/docker npm test
 ```
 
 ## Repository layout
