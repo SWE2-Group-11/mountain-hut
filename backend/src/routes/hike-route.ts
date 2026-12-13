@@ -6,7 +6,8 @@ import {
     listMissingHikes,
     listOwnHikes,
     listPopularHikes,
-    registerHike
+    registerHike,
+    updatePartyMember
 } from "../controllers/hike-controller";
 import {
     CompleteHikeRequestSchema,
@@ -14,7 +15,9 @@ import {
     GetHikeAlertsRequestSchema,
     GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
+    PartyMemberParamsSchema,
     RegisterHikeRequestSchema,
+    UpdatePartyMemberRequestSchema,
     type ActiveHikeResponseDTO,
     type CompleteHikeRequestDTO,
     type CompleteHikeResponseDTO,
@@ -23,8 +26,10 @@ import {
     type HikeAlertResponseDTO,
     type HikeIdParamsDTO,
     type HikeResponseDTO,
+    type PartyMemberParamsDTO,
     type PopularHikeResponseDTO,
-    type RegisterHikeResponseDTO
+    type RegisteredHikeResponseDTO,
+    type UpdatePartyMemberRequestDTO
 } from "../models/dto/hike-dto";
 import { requireRole } from "../services/auth-service";
 import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
@@ -40,12 +45,12 @@ router.get(
     }
 );
 
-// Register a planned hike for the authenticated user
+// Register a planned hike for the authenticated user, optionally with its party
 router.post(
     "/",
     requireRole("hiker"),
     validateBody(RegisterHikeRequestSchema),
-    (req: Request, res: Response<RegisterHikeResponseDTO>) => {
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
         const hike = registerHike(req.user!.id, req.body);
         res.status(201).json(hike);
     }
@@ -95,6 +100,18 @@ router.post(
         const { hikeId } = req.parsedParams as HikeIdParamsDTO;
         const { action } = req.body as CompleteHikeRequestDTO;
         res.json(confirmHikeCompletion(req.user!.id, hikeId, action));
+    }
+);
+
+// Replace the details of a known party member of a hike of the authenticated hiker, before the hike starts
+router.put(
+    "/:hikeId/party-members/:memberId",
+    requireRole("hiker"),
+    validateParams(PartyMemberParamsSchema),
+    validateBody(UpdatePartyMemberRequestSchema),
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
+        const { hikeId, memberId } = req.parsedParams as PartyMemberParamsDTO;
+        res.json(updatePartyMember(req.user!.id, hikeId, memberId, req.body as UpdatePartyMemberRequestDTO));
     }
 );
 
