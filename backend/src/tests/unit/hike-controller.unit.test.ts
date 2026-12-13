@@ -1,18 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmHikeCompletion, listPopularHikes, registerHike } from "../../controllers/hike-controller";
-import { completeHike, getHikeById, getHikesByHiker, getPopularHikes, saveHike } from "../../dao/hike-dao";
+import { addPartyMember, confirmHikeCompletion, listPopularHikes, registerHike, updatePartyMember } from "../../controllers/hike-controller";
+import { completeHike, getHikeById, getHikesByHiker, getPopularHikes, saveHike, updateHikePartyMember } from "../../dao/hike-dao";
 import { inTransaction } from "../../database/database";
-import { type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
+import { type PartyMemberRequestDTO, type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
 import { Hike } from "../../models/entities/hike";
+import { HikePartyMember } from "../../models/entities/hike_party_member";
 import { PopularHike } from "../../models/entities/popular_hike";
 import { BadRequestError } from "../../models/errors/badrequest-error";
 import { ConflictError } from "../../models/errors/conflict-error";
 import { ForbiddenError } from "../../models/errors/forbidden-error";
 import { NotFoundError } from "../../models/errors/notfound-error";
 
+
+
 // Isolate persistence; keep real response mapping
 vi.mock("../../dao/hike-dao", () => ({
     saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn(), getHikeById: vi.fn(), completeHike: vi.fn(),
+    updateHikePartyMember: vi.fn(), addHikePartyMember: vi.fn(),
 }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 
@@ -30,6 +34,10 @@ const SAVED = { id: 1, ...REQUEST, completedAt: null, partySize: null };
 
 const IN_PROGRESS = "Confirm the end of the current hike before registering a new one";
 const OVERLAP = "The hike overlaps another registered hike";
+
+const NOT_BEFORE_START = "The party can be changed only before the hike starts";
+const PARTY_FULL = "All the declared party members already have their details";
+const MEMBER: PartyMemberRequestDTO = { fullName: "Anna Rossi", mobileNumber: null };
 
 /** Another hike of the same hiker, as returned by the DAO. */
 const otherHike = (plannedDepartureAt: string, expectedReturnAt: string, completedAt: string | null = null): Hike =>
@@ -121,6 +129,21 @@ describe("POST /hikes — registerHike controller", () => {
         ]);
 
         expect(() => registerHike(HIKER_ID, REQUEST)).toThrow(OVERLAP);
+    });
+
+
+        // The party size counts the hiker: at most size - 1 other members
+    it("accepts party members up to the declared party size minus the hiker", () => {
+        expect(() => registerHike(HIKER_ID, { ...REQUEST, partySize: 3, partyMembers: [MEMBER, MEMBER] })).not.toThrow();
+    });
+
+    it("rejects more party members than the declared party size minus the hiker with BadRequestError", () => {
+        expect(() => registerHike(HIKER_ID, { ...REQUEST, partySize: 3, partyMembers: [MEMBER, MEMBER, MEMBER] }))
+            .toThrow(BadRequestError);
+    });
+
+    it("accepts any number of party members when the party size is not declared", () => {
+        expect(() => registerHike(HIKER_ID, { ...REQUEST, partyMembers: [MEMBER, MEMBER, MEMBER] })).not.toThrow();
     });
 });
 
@@ -231,5 +254,98 @@ describe("POST /hikes/:hikeId/completion — confirmHikeCompletion controller", 
         vi.mocked(completeHike).mockReturnValue(false);
 
         expect(() => confirmHikeCompletion(HIKER_ID, HIKE_ID, "confirm_return")).toThrow(ConflictError);
+    });
+});
+
+
+describe("party changes — updatePartyMember and addPartyMember controllers", () => {
+    const HIKE_ID = 12;
+    const MEMBER_ID = 5;
+    const OTHER_HIKER_ID = 8;
+    const DEPARTURE = "2030-06-15T09:00:00Z";
+    const RETURN = "2030-06-15T15:00:00Z";
+    const NEW_DETAILS: PartyMemberRequestDTO = { fullName: "Anna Bianchi", mobileNumber: "+39 333 1234567" };
+
+    const member = (id: number, fullName: string, mobileNumber: string | null = null) =>
+        new HikePartyMember(HIKE_ID, id, fullName, mobileNumber);
+
+    // Registered by default (NOW is before DEPARTURE), with no declared size and one known member
+    const makeHike = ({ hikerId = HIKER_ID, completedAt = null, partySize = null, members = [member(MEMBER_ID, "Anna Rossi")] }: {
+        hikerId?: number, completedAt?: string | null, partySize?: number | null, members?: HikePartyMember[],
+    } = {}) =>
+        new Hike(HIKE_ID, hikerId, "Viso Mozzo", "via the Chiaretto lake", [], DEPARTURE, RETURN,
+            completedAt, partySize, members);
+
+    describe.each([
+        ["updatePartyMember", () => updatePartyMember(HIKER_ID, HIKE_ID, MEMBER_ID, NEW_DETAILS)],
+        ["addPartyMember", () => addPartyMember(HIKER_ID, HIKE_ID, NEW_DETAILS)],
+    ])("%s", (_name, change) => {
+        beforeEach(() => vi.mocked(updateHikePartyMember).mockReturnValue(true));
+
+        it("throws NotFoundError when the hike does not exist", () => {
+            vi.mocked(getHikeById).mockReturnValue(undefined);
+
+            expect(change).toThrow(NotFoundError);
+        });
+
+        it("throws ForbiddenError when the hike belongs to another hiker", () => {
+            vi.mocked(getHikeById).mockReturnValue(makeHike({ hikerId: OTHER_HIKER_ID }));
+
+            expect(change).toThrow(ForbiddenError);
+        });
+
+        // Every state is covered by canChangeParty in hike-rules.unit.test.ts
+        it.each([
+            { state: "at its departure", now: DEPARTURE, completedAt: null },
+            { state: "cancelled", now: NOW, completedAt: "2030-06-15T07:30:00Z" },
+        ])("throws ConflictError when the hike is $state", ({ now, completedAt }) => {
+            vi.setSystemTime(new Date(now));
+            vi.mocked(getHikeById).mockReturnValue(makeHike({ completedAt }));
+
+            expect(change).toThrow(ConflictError);
+            expect(change).toThrow(NOT_BEFORE_START);
+        });
+
+        // The hike is read again after the change: the result is not the party read before it
+        it("returns the hike with the party read after the change", () => {
+            const updated = makeHike({ members: [member(MEMBER_ID, "Anna Bianchi", "+39 333 1234567")] });
+            vi.mocked(getHikeById).mockReturnValueOnce(makeHike()).mockReturnValueOnce(updated);
+
+            expect(change().partyMembers).toStrictEqual([
+                { id: MEMBER_ID, fullName: "Anna Bianchi", mobileNumber: "+39 333 1234567" },
+            ]);
+        });
+    });
+
+    describe("updatePartyMember", () => {
+        it("throws NotFoundError when the member does not belong to the hike", () => {
+            vi.mocked(getHikeById).mockReturnValue(makeHike());
+            vi.mocked(updateHikePartyMember).mockReturnValue(false);
+
+            expect(() => updatePartyMember(HIKER_ID, HIKE_ID, 99, NEW_DETAILS)).toThrow(NotFoundError);
+        });
+    });
+
+    describe("addPartyMember", () => {
+        it("throws ConflictError when all the declared party members already have their details", () => {
+            vi.mocked(getHikeById).mockReturnValue(
+                makeHike({ partySize: 3, members: [member(5, "Anna Rossi"), member(6, "Luca Verdi")] }));
+
+            expect(() => addPartyMember(HIKER_ID, HIKE_ID, NEW_DETAILS)).toThrow(ConflictError);
+            expect(() => addPartyMember(HIKER_ID, HIKE_ID, NEW_DETAILS)).toThrow(PARTY_FULL);
+        });
+
+        it("accepts the details of the last declared party member", () => {
+            vi.mocked(getHikeById).mockReturnValue(makeHike({ partySize: 3 }));
+
+            expect(() => addPartyMember(HIKER_ID, HIKE_ID, NEW_DETAILS)).not.toThrow();
+        });
+
+        it("accepts any number of members when the party size is not declared", () => {
+            vi.mocked(getHikeById).mockReturnValue(
+                makeHike({ members: [member(5, "Anna Rossi"), member(6, "Luca Verdi"), member(7, "Sara Neri")] }));
+
+            expect(() => addPartyMember(HIKER_ID, HIKE_ID, NEW_DETAILS)).not.toThrow();
+        });
     });
 });

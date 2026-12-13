@@ -63,7 +63,7 @@ Primary keys in **bold**, `*` = nullable.
 - When a hiker selects a popular hike, its destination, route and passage points are copied into `hike` and `passage_point`: later changes to the popular hike do not affect registered hikes.
 - `popular_hike`, `pop_passage_point` and `has_pop_passage_point` are filled by the seed.
 - `hike.party_size` is the declared number of people, including the hiker who registered the hike. It is NULL if omitted.
-- `hike_party_member` stores the other participants whose details are known. The name is required and both contact fields are optional. If the total is declared, the controller must reject more than `party_size - 1` accompanying members.
+- `hike_party_member` stores the other participants whose details are known. The name is required and the mobile number is optional. If the total is declared, the controller must reject more than `party_size - 1` accompanying members.
 
 ## SQL scripts (`backend/src/database/sql/`)
 
