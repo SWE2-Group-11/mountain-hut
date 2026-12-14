@@ -75,6 +75,7 @@ As a result, functions of the family `.toHaveBeenCalled*()` are heavily discoura
   - When a rule depends on the time, fake only the date (`vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime`). Restore it with `vi.useRealTimers()` in `afterEach`.
 - **E2E**:
   - Create data through the API, not the UI. Log in through the API unless login is what the test is about.
+  - Write to the backend's database (`insertIntoBackendDb` in `e2e/tests/helpers/backend-db.ts`) only to set up data that no endpoint can create (a hike already overdue).
   - Each spec works on its own days (today + an offset that no other spec uses, listed in `e2e/tests/helpers.ts`). Tests run in parallel also inside a spec, so tests of the same spec use different days or non-overlapping slots. 
 
 ### Time
