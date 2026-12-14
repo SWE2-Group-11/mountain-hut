@@ -12,8 +12,9 @@ import { expectOnlyStaffCanOpen, figure } from './helpers/staff-pages';
 // Seed hike 3 (Laura, overdue) and seed hike 6 (Elena, in progress): read only. Seed hike 1 (Mario) is
 // reserved for the confirm-arrival spec (MH-186). None of them may be confirmed here.
 // Laura's hike was due back one hour before the backend started, while any hike registered through the
-// API is due back in the future: no other test can put a hike before it. The page shows every hike in
-// progress, so the tests never count the cards.
+// API is due back in the future. The missing hike that the identify-overdue-hikers spec writes in the database
+// is due back earlier, until that spec confirms it, so the first card is an overdue hike, not always Laura's.
+// The page shows every hike in progress, so the tests never count the cards.
 
 const LAURA_OVERDUE_HIKE = 3;
 const ELENA_IN_PROGRESS_HIKE = 6;
@@ -63,8 +64,8 @@ test.describe('View active hikes', () => {
     await expect(page.getByRole('heading', { name: 'Active hikes', level: 1 })).toBeVisible();
     await expect(menuLink).toHaveAttribute('aria-current', 'page');
 
-    // Assert: the overdue hike is the first card, and a hike still in time is listed after it
-    await expect(page.getByRole('listitem', { name: /^Hike of / }).first()).toHaveAccessibleName('Hike of Laura Bianchi');
+    // Assert: an overdue hike is the first card, and a hike still in time is listed after it
+    await expect(page.getByRole('listitem', { name: /^Hike of / }).first().getByText(/^Overdue by /)).toBeVisible();
     const inTime = hikeCard(page, 'Elena Conti');
     await expect(inTime).toBeVisible();
     await expect(inTime.getByText('Punta Udine', { exact: true })).toBeVisible();

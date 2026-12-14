@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { defineConfig, devices } from '@playwright/test';
+import { BACKEND_DB } from './tests/helpers/backend-db';
 
 // Test-only session secret and seed accounts, shared with the backend tests: never the real .env
 const testEnv = parseEnv(readFileSync(path.join(__dirname, '../backend/src/tests/fixtures/test.env'), 'utf-8')) as Record<string, string>;
@@ -28,12 +29,13 @@ export default defineConfig({
       reuseExistingServer: true,
     },
     {
-      // Backend on a fresh in-memory database, reset and seeded at start with the fixed test data (SEED_MODE=fixed).
+      // Backend on a database file of its own in the temporary folder, reset and seeded at start with the fixed
+      // test data (SEED_MODE=fixed). A file, not in memory: the specs write there the data no endpoint can create.
       // Never reused: a backend already running on port 3000 would be using the real
       // database file (backend/src/data/database.sqlite), so the run stops instead.
       command: 'npx tsx src/index.ts',
       cwd: '../backend',
-      env: { ...testEnv, RESET_DB: 'true', DB_PATH: ':memory:', PORT: '3000', SMTP_HOST: 'localhost', SMTP_PORT: '1025' },
+      env: { ...testEnv, RESET_DB: 'true', DB_PATH: BACKEND_DB, PORT: '3000', SMTP_HOST: 'localhost', SMTP_PORT: '1025' },
       port: 3000,
       reuseExistingServer: false,
     },
