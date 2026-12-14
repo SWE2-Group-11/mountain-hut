@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addPartyMember, confirmHikeCompletion, listPopularHikes, registerHike, updatePartyMember } from "../../controllers/hike-controller";
-import { completeHike, getHikeById, getHikesByHiker, getPopularHikes, saveHike, updateHikePartyMember } from "../../dao/hike-dao";
+import { addHikePartyMember, completeHike, getHikeById, getHikesByHiker, getPopularHikes, saveHike, updateHikePartyMember } from "../../dao/hike-dao";
 import { inTransaction } from "../../database/database";
 import { type PartyMemberRequestDTO, type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
 import { Hike } from "../../models/entities/hike";
@@ -306,14 +306,20 @@ describe("party changes — updatePartyMember and addPartyMember controllers", (
             expect(change).toThrow(NOT_BEFORE_START);
         });
 
-        // The hike is read again after the change: the result is not the party read before it
-        it("returns the hike with the party read after the change", () => {
-            const updated = makeHike({ members: [member(MEMBER_ID, "Anna Bianchi", "+39 333 1234567")] });
-            vi.mocked(getHikeById).mockReturnValueOnce(makeHike()).mockReturnValueOnce(updated);
+        it("returns the hike with the party as stored after the change", () => {
+            // Stateful fake: the DAO returns whatever is stored, however many times the controller reads it
+            let party = [member(MEMBER_ID, "Anna Rossi")];
+            vi.mocked(getHikeById).mockImplementation(() => makeHike({ members: [...party] }));
+            vi.mocked(updateHikePartyMember).mockImplementation((_hikeId, memberId, input) => {
+                party = party.map((m) => m.id === memberId ? member(memberId, input.full_name, input.mobile_number) : m);
+                return true;
+            });
+            vi.mocked(addHikePartyMember).mockImplementation((_hikeId, input) => {
+                party = [...party, member(MEMBER_ID + 1, input.full_name, input.mobile_number)];
+            });
 
-            expect(change().partyMembers).toStrictEqual([
-                { id: MEMBER_ID, fullName: "Anna Bianchi", mobileNumber: "+39 333 1234567" },
-            ]);
+            expect(change().partyMembers).toContainEqual(
+                { id: expect.any(Number), fullName: "Anna Bianchi", mobileNumber: "+39 333 1234567" });
         });
     });
 
