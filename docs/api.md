@@ -33,7 +33,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `email`: exact, case-insensitive match; only registered hikers have an email, so temporary hikers never match
 - **Ordering:** by full name; at most 50 results
 - **Responses:**
-  - `200 OK`: returns the matching hikers, each with `id` (account id, `null` for a temporary hiker), `bookingId` (booking of a temporary hiker, `null` for a registered hiker), `fullname`, `mobile_number`, `email` (`null` for a temporary hiker) and `hasAccount`; returns `[]` if no hiker matches
+  - `200 OK`: returns the matching hikers, each with `id` (account id, `null` for a temporary hiker), `bookingId` (booking of a temporary hiker, `null` for a registered hiker), `fullname`, `mobile_number`, `email` (`null` for a temporary hiker) and `hasAccount`; a temporary hiker is returned only while its booking is active (slot not started yet), and its `bookingId` is the `reservationId` to use in `/reservations/:reservationId`; returns `[]` if no hiker matches
   - `400 Bad Request`: no search parameter, an empty parameter, an invalid `email`, or an unknown parameter
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions
@@ -208,15 +208,36 @@ Base URL: `http://localhost:3000/api/v1`
   - `409 Conflict`: the hiker already has a reservation in the requested slot, insufficient availability, or (staff) a chosen table without enough free seats
   - `500 Internal Server Error`: unexpected server error
 
-### GET /reservations - Get the authenticated hiker's reservations
+### GET /reservations - Get the active reservations of a hiker
 
-- **Description:** returns the active reservations (slot not started yet) belonging to the authenticated hiker
+- **Description:** returns the active reservations (slot not started yet) of a registered hiker
+  - a hiker gets their own reservations; the query string is ignored
+  - the staff (employee, warden) get the reservations of the hiker given in `hikerId` (the `id` returned by `GET /accounts`); a temporary hiker has no account, so its reservation is read with `GET /reservations/:reservationId`
 - **Authentication:** required
-- **Permissions:** hiker
+- **Permissions:** hiker, employee, warden
+- **Query parameters (staff only):**
+  - `hikerId`: required positive integer, account id of a registered hiker. Any other parameter is rejected
 - **Responses:**
   - `200 OK` returns the reservations ordered by slot date and time, or `[]` if none match. Each reservation includes `id`, `date`, `slot`, `partySize`, `seatings`, `requirements`, and `menu`. The `menu` field contains the original Markdown for the booked slot, or `null` if no menu has been set.
+  - `400 Bad Request`: (staff) missing or invalid `hikerId`, or an unknown parameter
   - `401 Unauthorized`: user is not authenticated
-  - `403 Forbidden`: user is not a hiker
+  - `403 Forbidden`: user does not have the required permissions, or must change their password
+  - `404 Not Found`: (staff) the hiker does not exist
+  - `500 Internal Server Error`: unexpected server error
+  
+### GET /reservations/:reservationId - Get a reservation
+
+- **Description:** returns any reservation, of a registered or a temporary hiker, whether or not its slot has started; used by the staff before changing or cancelling it
+- **Authentication:** required
+- **Permissions:** employee, warden
+- **Path parameters:**
+  - `reservationId`: required positive integer, reservation identifier (for a temporary hiker, the `bookingId` returned by `GET /accounts`)
+- **Responses:**
+  - `200 OK` returns the reservation: `id`, `date`, `slot`, `partySize`, `seatings`, `requirements`, `menu` (original Markdown of the slot, or `null` if no menu has been set) and `hikerId` (account id of the hiker, `null` for a temporary hiker)
+  - `400 Bad Request`: invalid `reservationId`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required permissions, or must change their password
+  - `404 Not Found`: the reservation does not exist
   - `500 Internal Server Error`: unexpected server error
 
 ### DELETE /reservations/:reservationId - Cancel a reservation
