@@ -115,6 +115,10 @@ Only the dates and times change: slots and bookings always start from the day of
 | Run a specific release | Replace `latest` with its version in step 4, e.g. `1.0.0` |
 | Reset the database (deletes all data) | `docker rm -f mountain-hut && docker volume rm mountain-hut-data`, then repeat step 4 |
 
+#### Upgrade to a release that changes the database schema
+
+The schema is created only together with the database, so an existing volume keeps the old tables and the backend fails on the new ones. After upgrading, reset the database (see the table above): this deletes all data and creates new demo data.
+
 #### Upgrade an existing volume from a release that ran as root
 
 The `node` user needs write access to `/app/data` and the existing SQLite files. If the `mountain-hut-data` volume is still owned by root, back it up and stop the old container. With the target image already pulled or built, update the ownership of the existing volume.

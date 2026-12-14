@@ -45,7 +45,7 @@ INSERT INTO slot_table (slot_date, slot_start_time, table_number, seats) VALUES
     (date('now', 'localtime', '+2 days'), '12:00', 4, 2);
 
 -- Bookings
-INSERT INTO booking (id, hiker_id) VALUES (1, 3), (2, 4), (3, 3), (4, NULL);
+INSERT INTO booking (id, hiker_id, status) VALUES (1, 3, 'confirmed'), (2, 4, 'confirmed'), (3, 3, 'confirmed'), (4, NULL, 'confirmed');
 
 -- Temporary hikers
 INSERT INTO temporary_hiker (booking_id, full_name, mobile_number) VALUES

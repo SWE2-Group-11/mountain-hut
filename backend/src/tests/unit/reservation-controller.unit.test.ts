@@ -61,7 +61,7 @@ const makeReservation = (
     requirements: DietaryRequirement[] = [],
     hikerId: number | null = HIKER_ID,
 ): Reservation => ({
-    booking: new Booking(BOOKING_ID, hikerId),
+    booking: new Booking(BOOKING_ID, hikerId, "confirmed"),
     date: DAY,
     start_time: START_TIME,
     party_size: seats.reduce((sum, [, n]) => sum + n, 0),
@@ -91,7 +91,7 @@ describe("POST /reservations — createReservation controller", () => {
             makeSeating(table, seats));
         vi.mocked(getSlot).mockReturnValue(new Slot(DAY, START_TIME, 60, menu));
         vi.mocked(saveBooking).mockReturnValue({
-            booking: new Booking(BOOKING_ID, HIKER_ID),
+            booking: new Booking(BOOKING_ID, HIKER_ID, "confirmed"),
             seatings: seatings,
             dietary_requirements: [],
         });
@@ -137,7 +137,7 @@ describe("POST /reservations — createReservation controller", () => {
     it("still saves exactly at the booking cutoff", () => {
         vi.setSystemTime(new Date("2030-06-15T08:00:00Z"));
         vi.mocked(saveBooking).mockReturnValue({
-            booking: new Booking(BOOKING_ID, HIKER_ID),
+            booking: new Booking(BOOKING_ID, HIKER_ID, "confirmed"),
             seatings: [makeSeating(1, 4)],
             dietary_requirements: [],
         });
@@ -161,7 +161,7 @@ describe("POST /reservations — createReservation controller", () => {
 
     it("returns the reservation without waiting for the notification promise", async () => {
         vi.mocked(saveBooking).mockReturnValue({
-            booking: new Booking(BOOKING_ID, HIKER_ID),
+            booking: new Booking(BOOKING_ID, HIKER_ID, "confirmed"),
             seatings: [makeSeating(1, 4)],
             dietary_requirements: []
         });
@@ -192,7 +192,7 @@ describe("POST /reservations — createReservation controller", () => {
         };
 
         vi.mocked(saveBooking).mockReturnValue({
-            booking: new Booking(BOOKING_ID, HIKER_ID),
+            booking: new Booking(BOOKING_ID, HIKER_ID, "confirmed"),
             seatings: [makeSeating(1, 4)],
             dietary_requirements: [
                 new DietaryRequirement(1, BOOKING_ID, true, "Peanuts")

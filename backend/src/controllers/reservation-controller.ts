@@ -250,7 +250,8 @@ export const createStaffReservation = (
  * @throws NotFoundError if the reservation does not exist or the requested slot does not exist.
  * @throws ForbiddenError if the reservation belongs to another hiker.
  * @throws BadRequestError if the change is attempted after the change deadline or if the requested slot starts in less than BOOKING_CUTOFF_HOURS hours.
- * @throws ConflictError if the hiker already has a booking in the requested slot or if the requested capacity is no longer available.
+ * @throws ConflictError if the reservation is not confirmed (waiting list request or pending offer),
+ * if the hiker already has a booking in the requested slot or if the requested capacity is no longer available.
  */
 export const updateReservation = (
     hiker_id: number,
@@ -264,6 +265,10 @@ export const updateReservation = (
         }
         if (reservation.booking.hiker_id !== hiker_id) {
             throw new ForbiddenError("The reservation belongs to another user");
+        }
+        // Waiting requests have no seats and offers hold seats for the waiting list: only confirmed bookings can be changed
+        if (reservation.booking.status !== "confirmed") {
+            throw new ConflictError("Only confirmed reservations can be changed");
         }
         if (!isChangeOpen(reservation.date, reservation.start_time)) {
             throw new BadRequestError(
@@ -385,7 +390,8 @@ const resolveStaffAssignment = (
  * @returns The updated booking with the tables assigned and the declared requirements.
  * @throws NotFoundError if the reservation does not exist or the requested slot does not exist.
  * @throws BadRequestError if either slot has already started or the requested seating assignment is invalid.
- * @throws ConflictError if the hiker already has a booking in the requested slot or if the requested capacity is no longer available.
+ * @throws ConflictError if the reservation is not confirmed (waiting list request or pending offer),
+ * if the hiker already has a booking in the requested slot or if the requested capacity is no longer available.
  */
 export const updateStaffReservation = (
     reservation_id: number,
@@ -396,6 +402,10 @@ export const updateStaffReservation = (
 
         if (!reservation) {
             throw new NotFoundError("Reservation not found");
+        }
+        // Waiting requests have no seats and offers hold seats for the waiting list: only confirmed bookings can be changed
+        if (reservation.booking.status !== "confirmed") {
+            throw new ConflictError("Only confirmed reservations can be changed");
         }
 
         const now = Date.now();

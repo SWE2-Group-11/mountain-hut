@@ -205,7 +205,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user must change their password, or, for a hiker, the reservation belongs to another user
   - `404 Not Found`: the reservation or requested slot does not exist
-  - `409 Conflict`: the hiker already has a reservation in the requested slot, insufficient availability, or (staff) a chosen table without enough free seats
+  - `409 Conflict`: the reservation is a waiting list request or a pending offer (only confirmed reservations can be changed), the hiker already has a reservation in the requested slot, insufficient availability, or (staff) a chosen table without enough free seats
   - `500 Internal Server Error`: unexpected server error
 
 ### GET /reservations - Get the authenticated hiker's reservations
