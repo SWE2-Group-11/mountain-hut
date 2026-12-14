@@ -132,7 +132,7 @@ describe("POST /hikes — registerHike controller", () => {
     });
 
 
-        // The party size counts the hiker: at most size - 1 other members
+    // The party size counts the hiker: at most size - 1 other members
     it("accepts party members up to the declared party size minus the hiker", () => {
         expect(() => registerHike(HIKER_ID, { ...REQUEST, partySize: 3, partyMembers: [MEMBER, MEMBER] })).not.toThrow();
     });
