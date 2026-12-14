@@ -5,6 +5,8 @@ import {
     createReservation,
     createStaffReservation,
     getReservations,
+    getStaffReservation,
+    getStaffReservations,
     updateReservation,
     updateStaffReservation,
 } from "../controllers/reservation-controller";
@@ -18,9 +20,13 @@ import {
     UpdateReservationResponseDTO,
     UpdateStaffReservationRequestSchema,
     ReservationWithMenuResponseDTO,
+    StaffReservationsQuerySchema,
+    StaffReservationResponseDTO,
+    StaffReservationsQueryDTO,
 } from "../models/dto/reservation-dto";
 import { requireRole } from "../services/auth-service";
-import { validateBody, validateParams } from "../services/middleware-service";
+import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
+import { sendAppError } from "../services/error-service";
 
 const router = express.Router();
 
@@ -41,9 +47,26 @@ router.post("/",
         : createStaffReservation(req.body));
 });
 
-// Active reservations of the logged-in hiker
-router.get("/", requireRole("hiker"), (req: Request, res: Response<ReservationWithMenuResponseDTO[]>) => {
-    res.json(getReservations(req.user!.id));
+const validateStaffQuery = validateQuery(StaffReservationsQuerySchema);
+
+// Active reservations: of the logged-in hiker, or of the hiker given in the query for the staff
+router.get("/",
+    requireRole("hiker", "employee", "warden"),
+    (req: Request, res: Response, next: NextFunction) =>
+        req.user!.role === "hiker" ? next() : validateStaffQuery(req, res, next),
+    (req: Request, res: Response<ReservationWithMenuResponseDTO[]>) => {
+    res.json(req.user!.role === "hiker"
+        ? getReservations(req.user!.id)
+        : getStaffReservations((req.parsedQuery as StaffReservationsQueryDTO).hikerId));
+});
+
+// A single reservation for the staff, also of a temporary hiker (bookingId from GET /accounts)
+router.get("/:reservationId",
+    requireRole("employee", "warden"),
+    validateParams(ReservationIdParamsSchema),
+    (req: Request, res: Response<StaffReservationResponseDTO>) => {
+    const { reservationId } = req.parsedParams as ReservationIdParamsDTO;
+    res.json(getStaffReservation(reservationId));
 });
 
 // Change a reservation: a hiker changes their own; the staff change any reservation before its slot starts,

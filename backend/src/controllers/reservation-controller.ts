@@ -39,6 +39,7 @@ import type {
     CreateStaffReservationResponseDTO,
     SearchStaffHikersRequestDTO,
     StaffHikerDTO,
+    StaffReservationResponseDTO,
     UpdateStaffReservationRequestDTO,
 } from "../models/dto/reservation-dto";
 import {
@@ -116,20 +117,49 @@ export const getReservations = (hiker_id: number): ReservationWithMenuResponseDT
     }));
 };
 
-/** The route validates the query and authorizes employee/warden first. 
- * @returns A list of hikers matching the search criteria, with their booking ID if they have a reservation in the requested slot.
-*/
+/**
+ * Retrieves the active reservations of a registered hiker, for the staff.
+ * @throws NotFoundError if the hiker does not exist.
+ */
+export const getStaffReservations = (hiker_id: number): ReservationWithMenuResponseDTO[] => {
+    if (!getHikerById(hiker_id)) {
+        throw new NotFoundError("Hiker not found");
+    }
+    return getReservations(hiker_id);
+};
 
+/**
+ * Retrieves any reservation, also of a temporary hiker, for the staff.
+ * @throws NotFoundError if the reservation does not exist.
+ */
+export const getStaffReservation = (reservation_id: number): StaffReservationResponseDTO => {
+    const reservation = getBooking(reservation_id);
+    if (!reservation) {
+        throw new NotFoundError("Reservation not found");
+    }
+    return {
+        ...reservationToResponseDTO(reservation),
+        menu: getSlot(reservation.date, reservation.start_time)?.menu ?? null,
+        hikerId: reservation.booking.hiker_id,
+    };
+};
+/** The route validates the query and authorizes employee/warden first.
+ * @returns The matching hikers; a temporary hiker is returned with its booking ID while the booking is active.
+ */
 export const searchStaffHikers = (
     request: SearchStaffHikersRequestDTO
-): StaffHikerDTO[] => searchHikersFilter(request).map((hiker) => ({
-    id: hiker.id,
-    bookingId: hiker.booking_id,
-    fullname: hiker.full_name,
-    mobile_number: hiker.mobile_number,
-    email: hiker.email,
-    hasAccount: hiker.id !== null,
-}));
+): StaffHikerDTO[] => {
+    const now = DateTime.now().setZone(HUT_TIMEZONE).toFormat("yyyy-MM-dd HH:mm");
+
+    return searchHikersFilter(request, now).map((hiker) => ({
+        id: hiker.id,
+        bookingId: hiker.booking_id,
+        fullname: hiker.full_name,
+        mobile_number: hiker.mobile_number,
+        email: hiker.email,
+        hasAccount: hiker.id !== null,
+    }));
+};
 
 /**
  * Creates a reservation for an existing, temporary or newly registered hiker.

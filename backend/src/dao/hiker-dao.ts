@@ -42,9 +42,11 @@ export const getHikerByEmail = (email: string): HikerProfile | null =>
  * Searches registered and temporary hikers; the given criteria are combined with AND.
  * Name and phone are partial matches (phone ignores spaces), email is an exact match
  * and therefore only matches registered hikers.
+ * Temporary hikers are returned only while their booking is active (slot not started yet).
+ * @param now The current local date-time in the hut timezone (YYYY-MM-DD HH:MM).
  * @returns At most 50 hikers ordered by name. A temporary hiker is identified by its booking_id.
  */
-export const searchHikersFilter = ({ name, phone, email }: HikerSearchFilter): HikerProfile[] => {
+export const searchHikersFilter = ({ name, phone, email }: HikerSearchFilter, now: string): HikerProfile[] => {
     const sql = `
         SELECT h.account_id AS id, NULL AS booking_id, h.full_name, h.mobile_number, a.email
         FROM hiker h
@@ -58,13 +60,17 @@ export const searchHikersFilter = ({ name, phone, email }: HikerSearchFilter): H
         WHERE @email IS NULL
           AND (@name  IS NULL OR t.full_name LIKE @name ESCAPE '\\')
           AND (@phone IS NULL OR REPLACE(t.mobile_number, ' ', '') LIKE @phone ESCAPE '\\')
+          AND EXISTS (SELECT 1 FROM seated_at sa
+                      WHERE sa.booking_id = t.booking_id
+                        AND sa.slot_date || ' ' || sa.slot_start_time > @now)
         ORDER BY full_name, id, booking_id
         LIMIT 50`;
     return db
-        .prepare<{ name: string | null; phone: string | null; email: string | null }, HikerProfile>(sql)
+        .prepare<{ name: string | null; phone: string | null; email: string | null; now: string }, HikerProfile>(sql)
         .all({
             name: name ? likePattern(name) : null,
             phone: phone ? likePattern(phone.replace(/\s/g, "")) : null,
             email: email ?? null,
+            now,
         });
 };
