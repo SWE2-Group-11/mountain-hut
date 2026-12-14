@@ -26,7 +26,6 @@ import {
 } from "../models/dto/reservation-dto";
 import { requireRole } from "../services/auth-service";
 import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
-import { sendAppError } from "../services/error-service";
 
 const router = express.Router();
 
