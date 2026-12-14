@@ -260,7 +260,7 @@ Base URL: `http://localhost:3000/api/v1`
 - **Authentication:** required
 - **Permissions:** hiker
 - **Responses:**
-  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt` and `status`, one of:
+  - `200 OK`: returns the hikes, most recent planned departure first, or `[]` if none exist. Each hike includes `id`, `destination`, `route`, `passagePoints`, `plannedDepartureAt`, `expectedReturnAt`, `completedAt`, `partySize` (`null` if not declared), `partyMembers` (each with `id`, `fullName` and `mobileNumber`, `null` if not provided; `[]` if none) and `status`, one of:
     - `registered`: not departed yet;
     - `active`: departed and not confirmed yet;
     - `overdue`: active, and the expected return time has passed;
@@ -292,6 +292,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required role or must change their password
   - `409 Conflict`: the hiker has a hike in progress (departed and not confirmed yet, overdue included), or the new hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored)
   - `500 Internal Server Error`: unexpected server error
+- **Note:** adding a party member or changing a member's details after registration (`addPartyMember` and `updatePartyMember` in the hike controller) has no endpoint yet: the routes are planned in MH-357
 
 ### GET /hikes/popular - Get predefined hikes
 

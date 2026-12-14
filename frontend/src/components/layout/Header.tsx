@@ -157,7 +157,7 @@ const accountLinks: AccountLink[] = canSeeMyBookings
                 type="button"
                 onClick={() => {
                   handleNavClick();
-                  handleLogout();
+                  void handleLogout();
                 }}
                 className="flex items-center gap-2 text-xs text-red-600 font-medium py-2 text-left cursor-pointer"
               >

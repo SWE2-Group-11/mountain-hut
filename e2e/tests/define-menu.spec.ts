@@ -5,7 +5,7 @@ import { API, EMPLOYEE, WARDEN, createSlot, dayFromToday, expect, loginAs, test 
 // An employee or the warden writes the menu of each slot (bold, italic, lists and sub items), can reuse
 // the menu of another slot as a draft, and can change or remove it until the slot starts.
 //
-// Every test creates the slots it needs, on a day of its own among +340..+354, and reads or changes
+// Every test creates the slots it needs, on a day of its own among +340..+355, and reads or changes
 // only those, so the tests can run at the same time (see tests/helpers.ts). The reuse test also puts the
 // menu to copy on +401, the furthest day of the suite: the page lists the latest slot first, so that
 // menu is always among the previous menus it shows.
@@ -26,6 +26,8 @@ const hutDayFromToday = (n: number): string => {
 const LUNCH = '**Lunch**\n- Soup\n  - barley';
 const OTHER = '**Other**\n- Cheese';
 const REUSE = '**Reuse me**\n- One\n- Two';
+const POLENTA = '**Polenta concia**\n- Zzvenison stew';
+const CREME = '**Crème brûlée**\n- Zzchestnut';
 
 /** Creates one-hour slots on a day, each starting at the given time. */
 const createSlots = async (staff: APIRequestContext, date: string, ...starts: string[]) => {
@@ -412,6 +414,53 @@ test.describe('Define menus - reuse a previous menu', () => {
     expect(await menuOf(warden, sourceDay, '12:00')).toBe(REUSE);
     await openMenus(page, sourceDay);
     await expect(card(page, '12:00', '13:00')).not.toContainText('Three');
+  });
+
+  test('the employee searches the previous menus by any word, without accents or Markdown signs', async ({ page, warden }) => {
+    // Two menus on the furthest day, so the page lists them among the previous menus
+    const sourceDay = dayFromToday(401);
+    const date = dayFromToday(355);
+    await createSlots(warden, sourceDay, '16:00', '17:00');
+    await setMenu(warden, sourceDay, '16:00', POLENTA);
+    await setMenu(warden, sourceDay, '17:00', CREME);
+    await createSlots(warden, date, '14:00');
+    await loginAs(page, EMPLOYEE);
+    await openMenus(page, date);
+    await card(page, '14:00', '15:00').getByRole('button', { name: 'Add menu' }).click();
+    await page.getByRole('button', { name: 'Reuse a previous menu' }).click();
+
+    const search = page.getByRole('searchbox', { name: 'Search the previous menus' });
+    const list = page.getByRole('list', { name: 'Previous menus' });
+    const found = (text: string) => list.getByRole('listitem').filter({ hasText: text });
+    await expect(found('Polenta concia')).toBeVisible();
+    await expect(found('Crème brûlée')).toBeVisible();
+
+    // A word of the menu finds it, whatever the case and the accents, and the other menu is hidden
+    await search.fill('CREME');
+    await expect(found('Crème brûlée')).toBeVisible();
+    await expect(found('Polenta concia')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: /^1 of \d+ menus$/ })).toBeVisible();
+
+    // Every word must be in the menu, in any order, also words inside a list item
+    await search.fill('zzvenison polenta');
+    await expect(found('Polenta concia')).toBeVisible();
+    await expect(found('Crème brûlée')).toHaveCount(0);
+    await search.fill('zz');
+    await expect(found('Polenta concia')).toBeVisible();
+    await expect(found('Crème brûlée')).toBeVisible();
+
+    // Nothing found says so, and clearing the search brings the menus back
+    await search.fill('zzvenison brûlée');
+    await expect(page.getByText('No menu matches your search.')).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear the search' }).click();
+    await expect(search).toHaveValue('');
+    await expect(found('Polenta concia')).toBeVisible();
+
+    // A found menu is used like any other: it is copied into the editor
+    await search.fill('chestnut');
+    await found('Crème brûlée').getByRole('button', { name: 'Use this menu' }).click();
+    await expect(editor(page).locator('strong')).toHaveText('Crème brûlée');
   });
 });
 

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import type { RegisteredHike } from '../../register-hike/types/hike.types';
+import { PartyMembersList } from '../../register-hike/components/PartySummary';
+import { partySizeText } from '../../register-hike/utils/partyText';
 import { formatMoment } from '../../register-hike/utils/hikeTime';
 import { useConfirmHike } from '../hooks/useConfirmHike';
 import type { HikeStatus, MyHike } from '../types/myHikes.types';
@@ -47,6 +49,22 @@ export const HikeItem: React.FC<HikeItemProps> = ({ hike, onConfirmed, onOutdate
           <dt className="inline font-medium text-[#1C2826]">Expected back: </dt>
           <dd className="inline">{formatMoment(hike.expectedReturnAt)}</dd>
         </div>
+        {(hike.partySize !== null || hike.partyMembers.length > 0) && (
+          <>
+            <div>
+              <dt className="inline font-medium text-[#1C2826]">Party: </dt>
+              <dd className="inline">{partySizeText(hike.partySize)}</dd>
+            </div>
+            {hike.partyMembers.length > 0 && (
+              <div>
+                <dt className="font-medium text-[#1C2826]">Other people</dt>
+                <dd>
+                  <PartyMembersList members={hike.partyMembers} />
+                </dd>
+              </div>
+            )}
+          </>
+        )}
         {hike.completedAt && (
           <div>
             <dt className="inline font-medium text-[#1C2826]">{hike.status === 'cancelled' ? 'Cancelled: ' : 'Back safely: '}</dt>

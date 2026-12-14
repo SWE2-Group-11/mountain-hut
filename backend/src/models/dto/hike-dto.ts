@@ -154,7 +154,7 @@ export type UpdatePartyMemberRequestDTO = z.infer<typeof UpdatePartyMemberReques
 // Same shape as a registered hike: completedAt tells whether it was completed or cancelled
 export type CompleteHikeResponseDTO = RegisterHikeResponseDTO;
 
-// A hike of the hiker with its current state, derived from its times
-export type HikeResponseDTO = RegisterHikeResponseDTO & {
+// A hike of the hiker with its party and its current state, derived from its times
+export type HikeResponseDTO = RegisteredHikeResponseDTO & {
     status: HikeStatus,
 };

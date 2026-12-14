@@ -150,20 +150,21 @@ export const RequirementsStep: React.FC<RequirementsStepProps> = ({ rows, partyS
                   />
                 </div>
 
-                <label className="flex items-start gap-2 text-sm text-[#1C2826] cursor-pointer">
+                <div className="flex items-start gap-2 text-sm text-[#1C2826]">
                   <input
+                    id={`need-allergy-${row.key}`}
                     type="checkbox"
                     checked={row.hasAllergies}
                     onChange={(e) => onChange(row.key, { hasAllergies: e.target.checked })}
                     className="mt-0.5 w-4 h-4 accent-[#B00020]"
                   />
-                  <span>
-                    <span className="font-semibold">This is an allergy</span>
-                    <span className="block text-xs text-[#5A6865]">
+                  <label htmlFor={`need-allergy-${row.key}`} className="font-semibold cursor-pointer">
+                    This is an allergy
+                    <span className="block text-xs font-normal text-[#5A6865]">
                       The kitchen will take special care when preparing the meal.
                     </span>
-                  </span>
-                </label>
+                  </label>
+                </div>
 
                 {error && (
                   <p role="alert" className="flex items-center gap-1.5 text-xs text-red-700">

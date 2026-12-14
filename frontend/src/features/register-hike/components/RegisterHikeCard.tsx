@@ -1,7 +1,9 @@
 import React from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, Mountain, Plus, Route, X } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, Mountain, Plus, Route, Users, X } from 'lucide-react';
 import { useRegisterHike } from '../hooks/useRegisterHike';
 import { formatDuration, formatMoment } from '../utils/hikeTime';
+import { partySizeText } from '../utils/partyText';
+import { PartyMembersList } from './PartySummary';
 
 const inputClass =
   'w-full rounded-xl border border-[#D4CDBA] bg-white px-4 py-2.5 text-sm text-[#1C2826] placeholder:text-[#9AA5A2] focus:outline-none focus:ring-2 focus:ring-[#234E39]/30 focus:border-[#234E39] disabled:opacity-50';
@@ -47,7 +49,7 @@ export const RegisterHikeCard: React.FC = () => {
           </div>
         </div>
 
-        <dl className="grid sm:grid-cols-[9rem_1fr] gap-x-4 gap-y-3 rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-5 text-sm">
+        <dl className="grid sm:grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-5 text-sm">
           <dt className="text-[#7C8885]">Destination</dt>
           <dd className="font-semibold text-[#1C2826]">{hike.destination}</dd>
           <dt className="text-[#7C8885]">Route</dt>
@@ -60,6 +62,12 @@ export const RegisterHikeCard: React.FC = () => {
           <dd className="text-[#1C2826]">{formatMoment(hike.plannedDepartureAt)}</dd>
           <dt className="text-[#7C8885]">Back by</dt>
           <dd className="text-[#1C2826]">{formatMoment(hike.expectedReturnAt)}</dd>
+          <dt className="text-[#7C8885]">Party</dt>
+          <dd className="text-[#1C2826]">{partySizeText(hike.partySize)}</dd>
+          <dt className="text-[#7C8885]">Other people</dt>
+          <dd className="text-[#1C2826]">
+            <PartyMembersList members={hike.partyMembers} />
+          </dd>
         </dl>
 
         <button
@@ -278,6 +286,129 @@ export const RegisterHikeCard: React.FC = () => {
             You will be out for <span className="font-semibold text-[#1C2826]">{formatDuration(h.departure, h.returnAt)}</span>.
           </p>
         )}
+      </section>
+
+      {/* STEP 4: THE PARTY, OPTIONAL */}
+      <section className="space-y-4">
+        <StepTitle n={4} icon={<Users className="w-5 h-5" />}>
+          Who is coming with you?
+        </StepTitle>
+        <p className="text-sm text-[#5A6865]">
+          Optional. Tell the hut how many people go and who they are. You can give the details of only some of them.
+        </p>
+
+        <div className="max-w-xs">
+          <label htmlFor="hike-party-size" className={labelClass}>
+            Number of people <span className="font-normal text-[#7C8885]">(you included)</span>
+          </label>
+          <input
+            id="hike-party-size"
+            type="text"
+            inputMode="numeric"
+            value={h.partySize}
+            onChange={(e) => h.setPartySize(e.target.value)}
+            placeholder="e.g. 4"
+            aria-invalid={Boolean(h.errors.partySize)}
+            aria-describedby={h.errors.partySize ? 'hike-party-size-error' : undefined}
+            disabled={h.isSubmitting}
+            className={inputClass}
+          />
+          <FieldError id="hike-party-size-error" message={h.errors.partySize} />
+        </div>
+
+        <div className="space-y-3">
+          <p className={labelClass.replace('mb-1.5', 'mb-0')}>
+            The other people{' '}
+            <span className="font-normal text-[#7C8885]">
+              {h.maxMembers === null
+                ? '(the ones you know)'
+                : h.maxMembers === 0
+                  ? '(you go alone)'
+                  : `(you can add up to ${h.maxMembers})`}
+            </span>
+          </p>
+
+          {h.members.map((member, i) => {
+            const rowErrors = h.memberErrors[member.id];
+            return (
+              <div key={member.id} className="rounded-2xl border border-[#EFEADF] bg-[#FAF6EE] p-3">
+                <div className="flex items-start gap-2">
+                  <span className="w-6 pt-2.5 text-xs text-[#7C8885] text-right">{i + 1}.</span>
+                  <div className="grid sm:grid-cols-3 sm:items-start gap-2 flex-1">
+                    <div>
+                      <input
+                        type="text"
+                        aria-label={`Person ${i + 1} first name`}
+                        value={member.firstName}
+                        onChange={(e) => h.updateMember(member.id, 'firstName', e.target.value)}
+                        placeholder="First name"
+                        aria-invalid={Boolean(rowErrors?.firstName)}
+                        aria-describedby={rowErrors?.firstName ? `member-${member.id}-first-error` : undefined}
+                        autoFocus
+                        disabled={h.isSubmitting}
+                        className={inputClass}
+                      />
+                      <FieldError id={`member-${member.id}-first-error`} message={rowErrors?.firstName} />
+                    </div>
+                    <div>
+                      <input
+                        type="text"
+                        aria-label={`Person ${i + 1} last name`}
+                        value={member.lastName}
+                        onChange={(e) => h.updateMember(member.id, 'lastName', e.target.value)}
+                        placeholder="Last name"
+                        aria-invalid={Boolean(rowErrors?.lastName)}
+                        aria-describedby={rowErrors?.lastName ? `member-${member.id}-last-error` : undefined}
+                        disabled={h.isSubmitting}
+                        className={inputClass}
+                      />
+                      <FieldError id={`member-${member.id}-last-error`} message={rowErrors?.lastName} />
+                    </div>
+                    <input
+                      type="tel"
+                      aria-label={`Person ${i + 1} phone number`}
+                      value={member.phone}
+                      onChange={(e) => h.updateMember(member.id, 'phone', e.target.value)}
+                      placeholder="Phone (optional)"
+                      disabled={h.isSubmitting}
+                      className={inputClass}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Remove person ${i + 1}`}
+                    onClick={() => h.removeMember(member.id)}
+                    disabled={h.isSubmitting}
+                    className="p-2 rounded-lg text-[#5A6865] hover:bg-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          <FieldError id="hike-members-error" message={h.errors.members} />
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={h.addMember}
+              disabled={h.isSubmitting || !h.canAddMember}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D4CDBA] bg-white text-xs font-medium text-[#1C2826] hover:bg-[#FAF6EE] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add a person
+            </button>
+            {!h.canAddMember && (
+              <p className="text-xs text-[#7C8885]">
+                {h.maxMembers === 0
+                  ? 'You go alone, so there is nobody else to add. Raise the number of people to add more.'
+                  : 'All the other places are listed. Raise the number of people to add more.'}
+              </p>
+            )}
+          </div>
+        </div>
       </section>
 
       <button
