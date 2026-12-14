@@ -5,6 +5,8 @@ import { test, expect, API, EMPLOYEE, loginAs, dayFromToday } from './helpers';
 // Before leaving, a hiker tells the hut where they are going (destination, route, passage points)
 // and when they leave and expect to be back, typing their own hike or starting from a popular one.
 // A hike that overlaps another hike of the same hiker is rejected.
+// User story MH-23 - Register party members: the hiker can also give how many people go and the
+// details (first name, last name, optional phone number) of some or all of the others.
 //
 // These tests work on today + 70. Hikes belong to a hiker registered for the test, so the tests
 // of this spec can use the same day and times.
@@ -17,6 +19,8 @@ type Hike = {
   passagePoints: string[];
   plannedDepartureAt: string;
   expectedReturnAt: string;
+  partySize: number | null;
+  partyMembers: { id: number; fullName: string; mobileNumber: string | null }[];
   status: string;
 };
 
@@ -89,6 +93,8 @@ test.describe('Register a hike', () => {
       '1. Pian del Re · 2. Rifugio Granero',
       shown(DAY, '08:30'),
       shown(DAY, '18:00'),
+      'Not given',
+      'None listed',
     ]);
 
     expect(await hikesOf(hiker.api)).toEqual([
@@ -142,6 +148,79 @@ test.describe('Register a hike', () => {
         expectedReturnAt: utc(DAY, '16:15'),
       }),
     ]);
+  });
+
+  test('a hiker gives the size of the party and the details of some of the people', async ({ page, newHiker }) => {
+    const hiker = await newHiker();
+    await loginAs(page, hiker.email);
+    await page.goto('/register-hike');
+
+    await page.getByLabel('Destination').fill('Monte Granero');
+    await page.getByLabel('Route', { exact: true }).fill('along the ridge from the hut');
+    await fillTimes(page, '08:30', '18:00');
+
+    // Four people go and the hiker knows two of the three others: the empty row is not sent
+    await page.getByLabel('Number of people').fill('4');
+    await expect(page.getByText('you can add up to 3')).toBeVisible();
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Add a person' }).click();
+    await expect(page.getByRole('button', { name: 'Add a person' })).toBeDisabled();
+    await page.getByLabel('Person 1 first name').fill('Anna');
+    await page.getByLabel('Person 1 last name').fill('Verdi');
+    await page.getByLabel('Person 1 phone number').fill('+39 333 111 2222');
+    await page.getByLabel('Person 2 first name').fill('Bruno');
+    await page.getByLabel('Person 2 last name').fill('Neri');
+    await registerButton(page).click();
+
+    await expect(registered(page)).toBeVisible();
+    await expect(page.getByText('4 people, you included')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Anna Verdi' })).toContainText('+39 333 111 2222');
+    await expect(page.getByRole('listitem').filter({ hasText: 'Bruno Neri' })).toBeVisible();
+
+    expect(await hikesOf(hiker.api)).toEqual([
+      expect.objectContaining({
+        partySize: 4,
+        partyMembers: [
+          { id: expect.any(Number), fullName: 'Anna Verdi', mobileNumber: '+39 333 111 2222' },
+          { id: expect.any(Number), fullName: 'Bruno Neri', mobileNumber: null },
+        ],
+      }),
+    ]);
+
+    // The hiker sees the party in My hikes
+    await page.goto('/my-hikes');
+    const card = page.getByRole('listitem').filter({ hasText: 'Monte Granero' });
+    await expect(card).toContainText('4 people, you included');
+    await expect(card).toContainText('Anna Verdi');
+  });
+
+  test('the page asks for the first and last name of a listed person and for a size that fits', async ({ page, newHiker }) => {
+    const hiker = await newHiker();
+    await loginAs(page, hiker.email);
+    await page.goto('/register-hike');
+    await page.getByLabel('Destination').fill('Monte Granero');
+    await page.getByLabel('Route', { exact: true }).fill('along the ridge from the hut');
+    await fillTimes(page, '08:30', '18:00');
+
+    // A listed person needs a first and a last name; the phone number is optional
+    await page.getByRole('button', { name: 'Add a person' }).click();
+    await page.getByLabel('Person 1 first name').fill('Anna');
+    await registerButton(page).click();
+    await expect(page.getByText('Enter the last name.')).toBeVisible();
+    await expect(registered(page)).toHaveCount(0);
+
+    // A hiker who goes alone cannot list other people
+    await page.getByLabel('Person 1 last name').fill('Verdi');
+    await page.getByLabel('Number of people').fill('1');
+    await registerButton(page).click();
+    await expect(page.getByText('You are going alone')).toBeVisible();
+
+    // The size must be a whole number of at least 1
+    await page.getByLabel('Number of people').fill('0');
+    await registerButton(page).click();
+    await expect(page.getByText('Enter a whole number of at least 1')).toBeVisible();
+
+    // Nothing was saved
+    expect(await hikesOf(hiker.api)).toEqual([]);
   });
 
   test('a hike that overlaps another hike of the hiker is rejected', async ({ page, newHiker }) => {
