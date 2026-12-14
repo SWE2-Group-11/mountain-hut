@@ -172,7 +172,7 @@ describe("Hiker search - integration", () => {
             expect(res.status).toBe(200);
             expect(res.body).toHaveLength(50);
             expect(res.body.map((match: Match) => match.fullname)).toEqual(Array.from({ length: 50 }, (_, i) => `Search Hiker ${String(i).padStart(2, "0")}`));
-        });
+        }, 10_000); // Registers 55 hikers through the API: scrypt makes it slower than the default 5 s timeout.
     });
 
     describe("validation", () => {
