@@ -26,37 +26,40 @@ export function useEmergencyDetails() {
   // Only the answer of the latest request counts
   const latest = useRef(0);
 
-  const load = useCallback(async (silent: boolean) => {
+  const load = useCallback((silent: boolean) => {
     const mine = ++latest.current;
     if (!silent) {
       setLoading(true);
       setError(null);
     }
-    try {
-      const data = await fetchEmergencyDetails();
-      if (!alive.current || mine !== latest.current) return;
-      setHikes(data);
-      setError(null);
-      setStale(false);
-      setUpdatedAt(new Date());
-    } catch (err) {
-      if (!alive.current || mine !== latest.current) return;
-      if (silent) {
-        setStale(true);
-      } else {
-        setHikes([]);
-        setError(errorText(err));
-      }
-    } finally {
-      if (alive.current && mine === latest.current) setLoading(false);
-    }
+    const isLatest = () => alive.current && mine === latest.current;
+    fetchEmergencyDetails().then(
+      (data) => {
+        if (!isLatest()) return;
+        setHikes(data);
+        setError(null);
+        setStale(false);
+        setUpdatedAt(new Date());
+        setLoading(false);
+      },
+      (err) => {
+        if (!isLatest()) return;
+        if (silent) {
+          setStale(true);
+        } else {
+          setHikes([]);
+          setError(errorText(err));
+        }
+        setLoading(false);
+      },
+    );
   }, []);
 
   useEffect(() => {
     alive.current = true;
     // Started from a timer, not during the effect itself: the page already says "loading"
-    const first = setTimeout(() => void load(false), 0);
-    const refresh = setInterval(() => void load(true), REFRESH_MS);
+    const first = setTimeout(() => load(false), 0);
+    const refresh = setInterval(() => load(true), REFRESH_MS);
     return () => {
       alive.current = false;
       clearTimeout(first);
@@ -64,7 +67,7 @@ export function useEmergencyDetails() {
     };
   }, [load]);
 
-  const reload = useCallback(() => void load(false), [load]);
+  const reload = useCallback(() => load(false), [load]);
 
   return { hikes, loading, error, stale, updatedAt, reload };
 }

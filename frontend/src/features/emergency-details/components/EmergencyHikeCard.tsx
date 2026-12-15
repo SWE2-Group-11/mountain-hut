@@ -33,14 +33,14 @@ export const EmergencyHikeCard: React.FC<{ hike: EmergencyHike }> = ({ hike }) =
   const [copy, setCopy] = useState<CopyState>('idle');
   const { hiker } = hike;
 
-  const copyDetails = async () => {
-    try {
-      await navigator.clipboard.writeText(emergencySummary(hike));
-      setCopy('copied');
-      setTimeout(() => setCopy('idle'), 3000);
-    } catch {
-      setCopy('failed');
-    }
+  const copyDetails = () => {
+    navigator.clipboard.writeText(emergencySummary(hike)).then(
+      () => {
+        setCopy('copied');
+        setTimeout(() => setCopy('idle'), 3000);
+      },
+      () => setCopy('failed'),
+    );
   };
 
   return (
@@ -131,7 +131,7 @@ export const EmergencyHikeCard: React.FC<{ hike: EmergencyHike }> = ({ hike }) =
       <div className="flex flex-wrap items-center gap-3 border-t border-[#EFEADF] pt-4">
         <button
           type="button"
-          onClick={() => void copyDetails()}
+          onClick={copyDetails}
           className="flex items-center gap-2 px-4 py-2.5 bg-[#234E39] text-white rounded-xl text-sm font-medium hover:bg-[#1C3E2E] transition-colors cursor-pointer"
         >
           {copy === 'copied' ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
