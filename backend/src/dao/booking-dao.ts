@@ -7,14 +7,19 @@ import { DietaryRequirement } from "../models/entities/dietary_requirement";
 import { getDietaryRequirementsByBooking } from "./dietary-requirement-dao";
 import { assignSeats, type TableAvailability, type Assignment } from "../domain/booking-rules";
 
-export type Reservation = {
-    booking: Booking;
-    date: string;        // YYYY-MM-DD
-    start_time: string;  // HH:MM
+type ReservationBase = {
+    booking: Booking;                 // id and hiker
+    date: string;                     // YYYY-MM-DD
+    start_time: string;               // HH:MM
     party_size: number;
-    seatings: SeatedAt[];
     dietary_requirements: DietaryRequirement[];
 };
+
+export type ConfirmedReservation = ReservationBase & { status: Extract<BookingStatus, "confirmed">; seatings: SeatedAt[] };
+export type OfferedReservation = ReservationBase & { status: Extract<BookingStatus, "offered">; seatings: SeatedAt[]; offered_at: string };
+export type WaitingReservation = ReservationBase & { status: Extract<BookingStatus, "waiting"> };
+
+export type Reservation = ConfirmedReservation | OfferedReservation | WaitingReservation;
 
 /**
  * Retrieves every table of a slot with the number of seats still free.
@@ -67,7 +72,7 @@ export const saveBooking = (
 
         const hiker_id = typeof hiker === "number" ? hiker : null;
         const result = db.prepare("INSERT INTO booking (hiker_id, status) VALUES (?, 'confirmed')").run(hiker_id);
-        const booking = new Booking(Number(result.lastInsertRowid), hiker_id, "confirmed");
+        const booking = new Booking(Number(result.lastInsertRowid), hiker_id);
 
         if (typeof hiker !== "number") {
             db.prepare("INSERT INTO temporary_hiker (booking_id, full_name, mobile_number) VALUES (?, ?, ?)")
@@ -162,12 +167,12 @@ export const getSeatingsByBooking = (booking_id: number): SeatedAt[] => {
  * @returns The reservation, or null if it does not exist or its data is incomplete.
  */
 export const getBooking = (booking_id: number): Reservation | null => {
-    const row = db.prepare<[number], { id: number; hiker_id: number | null; status: BookingStatus }>(
-        "SELECT id, hiker_id, status FROM booking WHERE id = ?"
+    const row = db.prepare<[number], { id: number; hiker_id: number | null; status: BookingStatus; offered_at: string | null }>(
+        "SELECT id, hiker_id, status, offered_at FROM booking WHERE id = ?"
     ).get(booking_id);
     if (!row) return null;
 
-    const booking = new Booking(row.id, row.hiker_id, row.status);
+    const booking = new Booking(row.id, row.hiker_id);
     const dietary_requirements = getDietaryRequirementsByBooking(booking_id);
 
     // A waiting booking has no seats: its slot and party size are in is_waiting_for
@@ -177,11 +182,11 @@ export const getBooking = (booking_id: number): Reservation | null => {
         ).get(booking_id);
         if (!request) return null;
         return {
+            status: "waiting",
             booking,
             date: request.slot_date,
             start_time: request.slot_start_time,
             party_size: request.party_size,
-            seatings: [],
             dietary_requirements,
         };
     }
@@ -189,7 +194,7 @@ export const getBooking = (booking_id: number): Reservation | null => {
     const seatings = getSeatingsByBooking(booking_id);
     if (seatings.length === 0) return null;
 
-    return {
+    const seated = {
         booking,
         date: seatings[0].slot_date,
         start_time: seatings[0].slot_start_time,
@@ -197,6 +202,10 @@ export const getBooking = (booking_id: number): Reservation | null => {
         seatings,
         dietary_requirements,
     };
+    // offered_at is set for every offered booking (CHECK in init.sql)
+    return row.status === "offered"
+        ? { ...seated, status: "offered", offered_at: row.offered_at! }
+        : { ...seated, status: "confirmed" };
 };
 
 /**
@@ -206,14 +215,19 @@ export const getBooking = (booking_id: number): Reservation | null => {
  * @returns The active reservations ordered by slot date and time (empty if none).
  */
 export const getActiveBookingsByHiker = (hiker_id: number, now: string): Reservation[] => {
-    const sql = `SELECT b.id
-                 FROM booking b
-                 JOIN seated_at sa ON sa.booking_id = b.id
-                 WHERE b.hiker_id = ?
-                   AND sa.slot_date || ' ' || sa.slot_start_time > ?
-                 GROUP BY b.id
-                 ORDER BY MIN(sa.slot_date || ' ' || sa.slot_start_time)`;
-    const rows = db.prepare<[number, string], { id: number }>(sql).all(hiker_id, now);
+    const sql = `
+        SELECT id FROM (
+            SELECT b.id, sa.slot_date || ' ' || sa.slot_start_time AS slot_at
+            FROM booking b JOIN seated_at sa ON sa.booking_id = b.id
+            WHERE b.hiker_id = @hiker_id
+            UNION
+            SELECT b.id, w.slot_date || ' ' || w.slot_start_time
+            FROM booking b JOIN is_waiting_for w ON w.booking_id = b.id
+            WHERE b.hiker_id = @hiker_id
+        )
+        WHERE slot_at > @now
+        ORDER BY slot_at, id`;
+    const rows = db.prepare<{ hiker_id: number; now: string }, { id: number }>(sql).all({ hiker_id, now });
     const reservations: Reservation[] = [];
     for (const row of rows) {
         const reservation = getBooking(row.id);
@@ -244,7 +258,8 @@ export const hasBookingInSlot = (hiker_id: number, date: string, start_time: str
 };
 
 /**
- * Removes a booking. Its seatings, dietary requirements and temporary hiker data
+ * Removes a booking in any status: a cancellation, a withdrawal from the waiting list, or a declined or expired offer.
+ * Its seatings, waiting list request, dietary requirements and temporary hiker data
  * are removed with it through ON DELETE CASCADE, releasing the seats.
  * @param booking_id The id of the booking to remove.
  * @returns true if the booking existed and was removed, false otherwise.

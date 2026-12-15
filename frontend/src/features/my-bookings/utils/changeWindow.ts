@@ -33,6 +33,10 @@ export const hutNowMinutes = (now: Date): number => {
 const deadlineMinutes = (booking: Reservation): number =>
   wallClockMinutes(booking.date, booking.slot) - CHANGE_CUTOFF_HOURS * 60;
 
+/** True when the slot has already started at the hut (the staff can change a reservation only before). */
+export const slotHasStarted = (date: string, startTime: string, now: Date = new Date()): boolean =>
+  hutNowMinutes(now) >= wallClockMinutes(date, startTime);
+
 export const canChange = (booking: Reservation, now: Date = new Date()): boolean =>
   hutNowMinutes(now) <= deadlineMinutes(booking);
 
