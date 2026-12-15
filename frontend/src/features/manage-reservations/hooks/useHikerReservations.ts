@@ -53,5 +53,10 @@ export function useHikerReservations(hiker: HikerMatch) {
     setReservations((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)).sort(byDateAndTime));
   }, []);
 
-  return { reservations, loading, error, reload, replaceReservation };
+  // A cancelled reservation is no longer listed
+  const removeReservation = useCallback((id: number) => {
+    setReservations((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
+  return { reservations, loading, error, reload, replaceReservation, removeReservation };
 }

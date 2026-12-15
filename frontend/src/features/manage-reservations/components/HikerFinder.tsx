@@ -1,7 +1,23 @@
 import React, { useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import { useHikerSearch } from '../../staff-reservation/hooks/useHikerSearch';
+import { formatLongDate } from '../../my-bookings/utils/formatLongDate';
+import { useFoundReservations, type FoundReservation } from '../hooks/useFoundReservation';
 import type { HikerMatch } from '../../staff-reservation/types/staffReservation.types';
+
+// How many upcoming reservations a result lists before "and N more"
+const MAX_LISTED = 4;
+
+// When the hiker comes: one line for each upcoming reservation, the same for a hiker with an account and for a guest
+const upcomingLines = (reservations: FoundReservation[]): string[] => {
+  if (reservations.length === 0) return ['No upcoming reservations'];
+  const lines = reservations.slice(0, MAX_LISTED).map((r) => {
+    const people = `${r.partySize} ${r.partySize === 1 ? 'person' : 'people'}`;
+    return `${formatLongDate(r.date)} at ${r.slot} · ${people}`;
+  });
+  const hidden = reservations.length - MAX_LISTED;
+  return hidden > 0 ? [...lines, `and ${hidden} more`] : lines;
+};
 
 interface HikerFinderProps {
   onSelect: (hiker: HikerMatch) => void;
@@ -11,6 +27,7 @@ interface HikerFinderProps {
 export const HikerFinder: React.FC<HikerFinderProps> = ({ onSelect }) => {
   const [text, setText] = useState('');
   const { results, searching, error, noMatch, tooShort } = useHikerSearch(text);
+  const reservationsOf = useFoundReservations(results);
 
   return (
     <section className="bg-white rounded-3xl border border-[#EFEADF] shadow-sm p-6 space-y-3">
@@ -55,28 +72,38 @@ export const HikerFinder: React.FC<HikerFinderProps> = ({ onSelect }) => {
 
       {results.length > 0 && (
         <ul aria-label="Matching hikers" className="space-y-2">
-          {results.map((match, index) => (
-            <li
-              key={`${match.id ?? 'guest'}-${match.bookingId ?? index}`}
-              className="flex items-center justify-between gap-3 bg-[#FAF6EE] border border-[#EFEADF] rounded-xl px-4 py-3"
-            >
-              <div className="min-w-0 text-sm">
-                <div className="font-semibold text-[#1C2826] truncate">{match.fullname}</div>
-                <div className="text-xs text-[#7C8885] truncate">
-                  {[match.mobile_number, match.email].filter(Boolean).join(' · ') || 'No contact details'}
-                  {!match.hasAccount && ' · guest without an account'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSelect(match)}
-                aria-label={`Show the reservations of ${match.fullname}`}
-                className="shrink-0 px-3 py-1.5 bg-[#234E39] text-white rounded-lg text-xs font-medium hover:bg-[#1C3E2E] cursor-pointer"
+          {results.map((match, index) => {
+            const reservations = reservationsOf(match);
+            return (
+              <li
+                key={`${match.id ?? 'guest'}-${match.bookingId ?? index}`}
+                className="flex items-center justify-between gap-3 bg-[#FAF6EE] border border-[#EFEADF] rounded-xl px-4 py-3"
               >
-                Show reservations
-              </button>
-            </li>
-          ))}
+                <div className="min-w-0 text-sm">
+                  <div className="font-semibold text-[#1C2826] truncate">{match.fullname}</div>
+                  <div className="text-xs text-[#7C8885] truncate">
+                    {[match.mobile_number, match.email].filter(Boolean).join(' · ') || 'No contact details'}
+                    {!match.hasAccount && ' · guest without an account'}
+                  </div>
+                  {reservations && (
+                    <div className="mt-1 space-y-0.5 text-xs font-semibold text-[#234E39]">
+                      {upcomingLines(reservations).map((line) => (
+                        <div key={line}>{line}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelect(match)}
+                  aria-label={`Show the reservations of ${match.fullname}`}
+                  className="shrink-0 px-3 py-1.5 bg-[#234E39] text-white rounded-lg text-xs font-medium hover:bg-[#1C3E2E] cursor-pointer"
+                >
+                  Show reservations
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
