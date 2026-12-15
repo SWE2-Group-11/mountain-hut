@@ -16,10 +16,13 @@ interface ChangeBody {
 }
 
 // The times offered for a day. The staff can change a reservation until its slot starts, so for them
-// the slots that have already started are not offered (the server refuses them anyway).
+// the slots that have already started or are full are not offered (the server refuses them anyway).
+// The hiker's own slot stays in the list: its seats are added back by slotOptionsFor.
 const optionsFor = (slots: Slot[], booking: Reservation, dateKey: string, staff: boolean): Slot[] => {
   const options = slotOptionsFor(slots, booking, dateKey);
-  return staff ? options.filter((slot) => !slotHasStarted(dateKey, slot.start_time)) : options;
+  return staff
+    ? options.filter((slot) => !slotHasStarted(dateKey, slot.start_time) && slot.available_seats > 0)
+    : options;
 };
 
 export function useChangeBooking(
@@ -57,7 +60,9 @@ export function useChangeBooking(
       setSlotsLoading(true);
       setSlotsError(null);
       try {
-        const data: Slot[] = await apiClient.get(`/slots?date=${dateKey}`);
+        // The public list hides the slots that start in less than 2 hours; the staff can still choose them,
+        // so they read the occupancy of the day, which lists every slot
+        const data: Slot[] = await apiClient.get(`${staff ? '/slots/occupancy' : '/slots'}?date=${dateKey}`);
         if (cancelled) return;
         setSlots(data);
         // Keep the choice only while it is still possible
