@@ -3,7 +3,7 @@ import { apiClient, ApiError } from '../../../api/client';
 import { formatLocalDate } from '../../reservation/hooks/useReservation';
 import { peopleMentioned, rowError, toRequirements } from '../../reservation/utils/requirements';
 import type { Reservation, Requirement, Slot } from '../../reservation/types/reservation.types';
-import { slotOptionsFor } from '../utils/changeWindow';
+import { slotHasStarted, slotOptionsFor } from '../utils/changeWindow';
 import { rowsFromRequirements } from '../utils/foodNeeds';
 import { useFoodNeedRows } from './useFoodNeedRows';
 
@@ -15,7 +15,18 @@ interface ChangeBody {
   requirements?: Requirement[];
 }
 
-export function useChangeBooking(booking: Reservation, onSaved: (updated: Reservation) => void) {
+// The times offered for a day. The staff can change a reservation until its slot starts, so for them
+// the slots that have already started are not offered (the server refuses them anyway).
+const optionsFor = (slots: Slot[], booking: Reservation, dateKey: string, staff: boolean): Slot[] => {
+  const options = slotOptionsFor(slots, booking, dateKey);
+  return staff ? options.filter((slot) => !slotHasStarted(dateKey, slot.start_time)) : options;
+};
+
+export function useChangeBooking(
+  booking: Reservation,
+  onSaved: (updated: Reservation) => void,
+  { staff = false }: { staff?: boolean } = {}
+) {
   const [selectedDate, setSelectedDateState] = useState<Date>(() => new Date(`${booking.date}T00:00:00`));
   const [selectedTime, setSelectedTime] = useState<string | null>(booking.slot);
   const [chosenPartySize, setPartySizeState] = useState(booking.partySize);
@@ -33,7 +44,7 @@ export function useChangeBooking(booking: Reservation, onSaved: (updated: Reserv
   const [error, setError] = useState<string | null>(null);
 
   const dateKey = formatLocalDate(selectedDate);
-  const slotOptions = useMemo(() => slotOptionsFor(slots, booking, dateKey), [slots, booking, dateKey]);
+  const slotOptions = useMemo(() => optionsFor(slots, booking, dateKey, staff), [slots, booking, dateKey, staff]);
   const selectedSlot = slotOptions.find((slot) => slot.start_time === selectedTime) ?? null;
   const maxSeats = selectedSlot?.available_seats ?? 0;
   // Never more people than the seats of the chosen time, even when the free seats shrink after a reload
@@ -50,7 +61,7 @@ export function useChangeBooking(booking: Reservation, onSaved: (updated: Reserv
         if (cancelled) return;
         setSlots(data);
         // Keep the choice only while it is still possible
-        const options = slotOptionsFor(data, booking, dateKey);
+        const options = optionsFor(data, booking, dateKey, staff);
         setSelectedTime((prev) => (prev && options.some((s) => s.start_time === prev) ? prev : null));
       } catch (err) {
         if (cancelled) return;
@@ -68,7 +79,7 @@ export function useChangeBooking(booking: Reservation, onSaved: (updated: Reserv
     return () => {
       cancelled = true;
     };
-  }, [dateKey, refreshKey, booking]);
+  }, [dateKey, refreshKey, booking, staff]);
 
   const setSelectedDate = useCallback((date: Date) => {
     setSelectedDateState(date);
@@ -139,13 +150,13 @@ export function useChangeBooking(booking: Reservation, onSaved: (updated: Reserv
       onSaved(updated);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setError('Please log in again to change your booking.');
+        setError(`Please log in again to change ${staff ? 'the reservation' : 'your booking'}.`);
       } else if (err instanceof ApiError && (err.status === 400 || err.status === 404 || err.status === 409)) {
         // The server says why: too late to change, no room, already booked in that slot...
         setError(err.message);
         setRefreshKey((k) => k + 1); // the free seats may have changed
       } else {
-        setError('Something went wrong. Your booking was not changed. Please try again.');
+        setError(`Something went wrong. ${staff ? 'The reservation was' : 'Your booking was'} not changed. Please try again.`);
       }
     } finally {
       setSaving(false);

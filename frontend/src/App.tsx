@@ -19,6 +19,7 @@ import RegisterHikePage from './app/register-hike/page';
 import MyHikesPage from './app/my-hikes/page';
 import ActiveHikesPage from './app/staff/hikes/page';
 import { StaffAlertsLayout } from './features/hike-alerts/components/StaffAlertsLayout';
+import ReservationsPage from './app/staff/reservations/page';
 
 export default function App() {
   return (
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="/staff/menus" element={<MenusPage />} />
           <Route path="/staff/occupancy" element={<OccupancyPage />} />
           <Route path="/staff/hikes" element={<ActiveHikesPage />} />
+                    <Route path="/staff/reservations" element={<ReservationsPage />} />
         </Route>
       </Route>
     </Routes>
