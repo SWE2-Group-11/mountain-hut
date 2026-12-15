@@ -86,3 +86,14 @@ export const partyFitsSize = (partySize: number | null, memberCount: number): bo
  */
 export const canChangeParty = (hike: HikeTimes, now: Date): boolean =>
     getHikeStatus(hike, now) === "registered";
+
+const MINUTE_MS = 60 * 1000;
+
+/**
+ * Tells how late a hike is: the whole minutes elapsed since its expected return, rounded down.
+ * @param expectedReturnAt The expected return time, UTC timestamp (YYYY-MM-DDTHH:MM:SSZ).
+ * @param now The current time.
+ * @returns The minutes since the expected return, or 0 if it has not been reached yet.
+ */
+export const minutesOverdue = (expectedReturnAt: string, now: Date): number =>
+    Math.max(0, Math.floor((now.getTime() - Date.parse(expectedReturnAt)) / MINUTE_MS));
