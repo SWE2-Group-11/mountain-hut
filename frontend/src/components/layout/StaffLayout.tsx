@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Mountain,
   Search,
+  Siren,
   UtensilsCrossed,
 } from 'lucide-react';
 
@@ -21,6 +22,7 @@ interface StaffLayoutProps {
   children: React.ReactNode;
 }
 
+// A page with `wardenOnly` is shown, and can be opened, only by the warden
 const STAFF_PAGES = [
   { to: '/staff/reserve', label: 'Reserve for a hiker', icon: CalendarPlus },
   { to: '/staff/slots', label: 'Manage slots', icon: CalendarClock, end: true },
@@ -29,6 +31,7 @@ const STAFF_PAGES = [
   { to: '/staff/menus', label: 'Menus', icon: UtensilsCrossed },
   { to: '/staff/occupancy', label: 'Occupancy', icon: ChartNoAxesColumn },
   { to: '/staff/hikes', label: 'Active hikes', icon: Mountain },
+  { to: '/staff/emergency', label: 'Emergency details', icon: Siren, wardenOnly: true },
 ];
 
 const itemClass = (isActive: boolean) =>
@@ -44,7 +47,8 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({ title, subtitle, child
   const { pathname } = useLocation();
   // On phones the pages are in a list that opens from a button
   const [menuOpen, setMenuOpen] = useState(false);
-  const current = STAFF_PAGES.find((p) => matchPath({ path: p.to, end: p.end ?? false }, pathname));
+  const pages = STAFF_PAGES.filter((p) => !p.wardenOnly || user?.role === 'warden');
+  const current = pages.find((p) => matchPath({ path: p.to, end: p.end ?? false }, pathname));
 
   // Always end up on /login, even if the logout request fails
   const handleLogout = async () => {
@@ -95,7 +99,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({ title, subtitle, child
             Workspace
           </p>
           <div id="staff-pages" className={`${menuOpen ? 'flex' : 'hidden'} md:flex flex-col gap-1 mt-2 md:mt-0`}>
-            {STAFF_PAGES.map(({ to, label, icon: Icon, end }) => (
+            {pages.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}

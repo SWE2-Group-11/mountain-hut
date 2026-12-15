@@ -18,6 +18,7 @@ import OccupancyPage from './app/staff/occupancy/page';
 import RegisterHikePage from './app/register-hike/page';
 import MyHikesPage from './app/my-hikes/page';
 import ActiveHikesPage from './app/staff/hikes/page';
+import EmergencyDetailsPage from './app/staff/emergency/page';
 import { StaffAlertsLayout } from './features/hike-alerts/components/StaffAlertsLayout';
 
 export default function App() {
@@ -50,6 +51,13 @@ export default function App() {
           <Route path="/staff/menus" element={<MenusPage />} />
           <Route path="/staff/occupancy" element={<OccupancyPage />} />
           <Route path="/staff/hikes" element={<ActiveHikesPage />} />
+        </Route>
+      </Route>
+
+      {/* Only the warden passes the emergency details to the rescue services */}
+      <Route element={<ProtectedRoute allowedRoles={['warden']} />}>
+        <Route element={<StaffAlertsLayout />}>
+          <Route path="/staff/emergency" element={<EmergencyDetailsPage />} />
         </Route>
       </Route>
     </Routes>
