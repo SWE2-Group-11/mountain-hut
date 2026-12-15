@@ -19,6 +19,7 @@ import type {
     HikeAlertResponseDTO,
     HikeResponseDTO,
     ActiveHikeResponseDTO,
+    EmergencyDetailsResponseDTO,
     PartyMemberRequestDTO,
     PartyMemberResponseDTO,
     PopularHikeResponseDTO,
@@ -28,7 +29,7 @@ import type {
 import type { ActiveHike } from '../models/entities/active_hike';
 import type { HikePartyMember } from '../models/entities/hike_party_member';
 import type { UpdateHikePartyMemberInput } from '../dao/hike-dao';
-import { getHikeStatus } from '../domain/hike-rules';
+import { getHikeStatus, minutesOverdue } from '../domain/hike-rules';
 
 /**
  * Maps an operational AppError or a generic internal error into an ErrorDTO instance.
@@ -229,6 +230,24 @@ export const activeHikeToResponseDTO = (hike: ActiveHike): ActiveHikeResponseDTO
     expectedReturnAt: hike.expected_return_at,
     overdue: hike.overdue,
 });
+
+/**
+ * Maps a missing ActiveHike entity to an EmergencyDetailsResponseDTO.
+ * @param hike The ActiveHike entity to map.
+ * @param now The current time, to compute how late the hike is.
+ * @returns The corresponding EmergencyDetailsResponseDTO: the fields of ActiveHikeResponseDTO,
+ * the hiker's email and notes, how late the hike is, and its party.
+ */
+export const activeHikeToEmergencyDTO = (hike: ActiveHike, now: Date): EmergencyDetailsResponseDTO => {
+    const base = activeHikeToResponseDTO(hike);
+    return {
+        ...base,
+        hiker: { ...base.hiker, email: hike.hiker_email, notes: hike.hiker_notes },
+        overdueMinutes: minutesOverdue(hike.expected_return_at, now),
+        partySize: hike.party_size,
+        partyMembers: hike.party_members.map(partyMemberToResponseDTO),
+    };
+};
 
 /** Maps a saved alert to the payload displayed by the staff application. */
 export const hikeAlertToResponseDTO = (alert: HikeAlertRow): HikeAlertResponseDTO => ({
