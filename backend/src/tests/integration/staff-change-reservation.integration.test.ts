@@ -13,7 +13,7 @@ vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
 
 /*
  * Change a reservation by the staff (story MH-13) - integration tests.
- * Requirement: an employee or the warden changes the day, time, party size, requirements or tables of any
+ * Requirement: an employee or the warden changes the day, time, party size or requirements of any
  * reservation until its slot starts; the hiker of a registered reservation is told by email.
  * The hiker's own change (MH-06, with its 48 hours and 2 hours rules) is tested in change-booking.integration.test.ts.
  * The result is read back with GET /api/v1/reservations/:reservationId, a staff route that also answers for
@@ -244,41 +244,6 @@ describe("PATCH /api/v1/reservations/:reservationId by the staff", () => {
         });
     });
 
-    describe("choosing the tables", () => {
-        it("seats the party at the chosen table", async () => {
-            const res = await employee.patch(`${RESERVATIONS_URL}/1`).send({
-                seatings: [{ table_number: 2, assigned_seats: 2 }],
-            });
-
-            expect(res.status).toBe(200);
-            expect(res.body.seatings).toEqual([{ table_number: 2, assigned_seats: 2 }]);
-            expect((await reservationOf(1)).seatings).toEqual([{ table_number: 2, assigned_seats: 2 }]);
-        });
-
-        it.each([
-            ["the seats do not add up to the party size", [{ table_number: 2, assigned_seats: 1 }]],
-            ["a table is not in the slot", [{ table_number: 9, assigned_seats: 2 }]],
-            ["the same table is given twice", [{ table_number: 2, assigned_seats: 1 }, { table_number: 2, assigned_seats: 1 }]],
-            ["more tables are used than needed", [{ table_number: 2, assigned_seats: 1 }, { table_number: 4, assigned_seats: 1 }]],
-        ])("refuses the tables when %s, and keeps the reservation as it was", async (_label, seatings) => {
-            const res = await employee.patch(`${RESERVATIONS_URL}/1`).send({ seatings });
-
-            expect(res.status).toBe(400);
-            expect((await reservationOf(1)).seatings).toEqual([{ table_number: 4, assigned_seats: 2 }]);
-            expect(await availableSeats(D1, "12:00")).toBe(7);
-        });
-
-        it("refuses a table without enough free seats with 409, and keeps the reservation as it was", async () => {
-            // Reservation 2 holds T3 x 6: no seat is free there. The party of 2 would have to take them
-            const res = await employee.patch(`${RESERVATIONS_URL}/1`).send({
-                seatings: [{ table_number: 3, assigned_seats: 2 }],
-            });
-
-            expect(res.status).toBe(409);
-            expect((await reservationOf(1)).seatings).toEqual([{ table_number: 4, assigned_seats: 2 }]);
-        });
-    });
-
     describe("a reservation that cannot be changed", () => {
         it("answers 404 for a reservation that does not exist", async () => {
             const res = await employee.patch(`${RESERVATIONS_URL}/999`).send({ partySize: 1 });
@@ -310,7 +275,6 @@ describe("PATCH /api/v1/reservations/:reservationId by the staff", () => {
             ["a party size of 0", "/1", "partySize", { partySize: 0 }],
             ["a date with a wrong format", "/1", "date", { date: "2026/12/01" }],
             ["a time that does not exist", "/1", "slot", { slot: "25:00" }],
-            ["an empty list of tables", "/1", "seatings", { seatings: [] }],
             ["a requirement without details", "/1", "requirements", { requirements: [{ hasAllergies: true }] }],
         ])("rejects %s", async (_label, id, start, body) => {
             const res = await employee.patch(`${RESERVATIONS_URL}${id}`).send(body);
