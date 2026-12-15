@@ -22,6 +22,7 @@ import type {
     ActiveHikeResponseDTO,
     CompleteHikeRequestDTO,
     CompleteHikeResponseDTO,
+    EmergencyDetailsResponseDTO,
     GetPopularHikesRequestDTO,
     HikeAlertResponseDTO,
     HikeResponseDTO,
@@ -36,6 +37,7 @@ import { ForbiddenError } from '../models/errors/forbidden-error';
 import { NotFoundError } from '../models/errors/notfound-error';
 import { toTimestamp } from '../services/date-service';
 import {
+    activeHikeToEmergencyDTO,
     activeHikeToResponseDTO,
     hikeAlertToResponseDTO,
     hikeToResponseDTO,
@@ -198,6 +200,20 @@ export const listMissingHikes = (): ActiveHikeResponseDTO[] => {
 
     return getActiveHikes(now, expectedReturnCutoff).map(activeHikeToResponseDTO);
 }
+
+/**
+ * Retrieves the route, party and emergency information of the hikes still in progress
+ * at least two hours after their expected return, so the warden can pass it to rescue services.
+ * Completed and cancelled hikes are never included.
+ * @returns The missing hikes with their hiker's contacts and notes, how late they are,
+ * their party size and known party members, earliest expected return first (empty if none).
+ */
+export const listEmergencyDetails = (): EmergencyDetailsResponseDTO[] => {
+    const now = new Date();
+    const expectedReturnCutoff = new Date(now.getTime() - MISSING_HIKE_DELAY_MS);
+
+    return getActiveHikes(now, expectedReturnCutoff).map((h) => activeHikeToEmergencyDTO(h, now));
+};
 
 /**
  * Cancels a planned hike or confirms a safe return for a hike in progress.

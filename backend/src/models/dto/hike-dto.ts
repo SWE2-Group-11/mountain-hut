@@ -105,6 +105,25 @@ export type ActiveHikeResponseDTO = {
     overdue: boolean,   // true if the expected return time has already passed
 };
 
+/**
+ * The hiker of a missing hike, with all the contacts and notes the warden may pass to rescue services.
+ */
+export type EmergencyHikerDTO = ActiveHikeHikerDTO & {
+    email: string,
+    notes: string | null,
+};
+
+/**
+ * A missing hike (still in progress two hours after its expected return) with its route,
+ * party and emergency information, as seen by the warden.
+ */
+export type EmergencyDetailsResponseDTO = Omit<ActiveHikeResponseDTO, "hiker"> & {
+    hiker: EmergencyHikerDTO,
+    overdueMinutes: number,                 // whole minutes since expectedReturnAt
+    partySize: number | null,               // the hiker included; null if not declared
+    partyMembers: PartyMemberResponseDTO[], // the other known members, in insertion order
+};
+
 /** An overdue or safe-return alert displayed to staff. */
 export type HikeAlertResponseDTO = {
     id: number,
