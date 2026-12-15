@@ -7,7 +7,8 @@ import {
     listOwnHikes,
     listPopularHikes,
     registerHike,
-    updatePartyMember
+    updatePartyMember,
+    addPartyMember
 } from "../controllers/hike-controller";
 import {
     CompleteHikeRequestSchema,
@@ -112,6 +113,18 @@ router.put(
     (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
         const { hikeId, memberId } = req.parsedParams as PartyMemberParamsDTO;
         res.json(updatePartyMember(req.user!.id, hikeId, memberId, req.body as UpdatePartyMemberRequestDTO));
+    }
+);
+
+// Add the details of another known party member to a hike of the authenticated hiker, before the hike starts
+router.post(
+    "/:hikeId/party-members",
+    requireRole("hiker"),
+    validateParams(HikeIdParamsSchema),
+    validateBody(UpdatePartyMemberRequestSchema),
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
+        const { hikeId } = req.parsedParams as HikeIdParamsDTO;
+        res.status(201).json(addPartyMember(req.user!.id, hikeId, req.body as UpdatePartyMemberRequestDTO));
     }
 );
 
