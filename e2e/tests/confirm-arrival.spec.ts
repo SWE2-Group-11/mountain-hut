@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { API, EMPLOYEE, dayFromToday, expect, loginAs, test } from './helpers';
+import { API, EMPLOYEE, dayFromToday, expect, loginAs, shownMoment, test } from './helpers';
 
 // User story MH-22 - Confirm safe arrival.
 // A hiker marks their hike as safely completed, so the hut knows no follow-up action is required.
@@ -29,18 +29,6 @@ const hikeOf = async (api: APIRequestContext, id: number): Promise<Hike> => {
   expect(hike, `hike ${id}`).toBeDefined();
   return hike!;
 };
-
-/**
- * A UTC time as the page shows it: "Thursday 3 December 2026 at 14:05". Formatted inside the browser, with
- * the page's options, so it is in the browser's time zone whatever the machine running the tests.
- */
-const shown = (page: Page, time: string) =>
-  page.evaluate((t) => {
-    const d = new Date(t);
-    const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const hour = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-    return `${day.format(d).replace(',', '')} at ${hour.format(d)}`;
-  }, time);
 
 /** The card of a hike in My hikes, named by its destination. */
 const hikeCard = (page: Page, destination: string) =>
@@ -73,9 +61,9 @@ const expectClosed = async (
   expect(hike.completedAt, 'completedAt').not.toBeNull();
   await expect(card.getByRole('term')).toHaveText(['Departure:', 'Expected back:', closedLabel]);
   await expect(card.getByRole('definition')).toHaveText([
-    await shown(page, hike.plannedDepartureAt),
-    await shown(page, hike.expectedReturnAt),
-    await shown(page, hike.completedAt!),
+    await shownMoment(page, hike.plannedDepartureAt),
+    await shownMoment(page, hike.expectedReturnAt),
+    await shownMoment(page, hike.completedAt!),
   ]);
 };
 
