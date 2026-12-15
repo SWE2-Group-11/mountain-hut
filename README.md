@@ -190,7 +190,7 @@ cd backend
 npm test
 ```
 
-End-to-end tests: Playwright starts everything they need, namely Mailpit (with Docker, or reusing one already listening on port 8025, whose emails the tests read), the backend on a fresh database file in the system temporary folder (reset at start; the specs write there only the data no endpoint can create) and the frontend.
+End-to-end tests: Playwright starts everything they need, namely Mailpit (with Docker, or reusing one already listening on port 8025, whose emails the tests read), the backend on a fresh database file of its own for each run in the system temporary folder (deleted at the end; the specs write there only the data no endpoint can create) and the frontend.
 
 First time:
 

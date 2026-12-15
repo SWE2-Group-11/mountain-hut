@@ -29,7 +29,7 @@ export default defineConfig({
       reuseExistingServer: true,
     },
     {
-      // Backend on a database file of its own in the temporary folder, reset and seeded at start with the fixed
+      // Backend on a database file of this run in the temporary folder, reset and seeded at start with the fixed
       // test data (SEED_MODE=fixed). A file, not in memory: the specs write there the data no endpoint can create.
       // Never reused: a backend already running on port 3000 would be using the real
       // database file (backend/src/data/database.sqlite), so the run stops instead.

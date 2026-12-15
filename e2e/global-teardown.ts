@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { BACKEND_DB } from './tests/helpers/backend-db';
 
 const dockerByPlatform: Partial<Record<NodeJS.Platform, string>> = {
   linux: '/usr/bin/docker',
@@ -17,5 +19,14 @@ export default function globalTeardown() {
     execFileSync(dockerBin, ['rm', '-f', 'e2e-mailpit'], { stdio: 'ignore' });
   } catch {
     // The test container may already have stopped or a separate Mailpit may have been reused.
+  }
+
+  // The backend is still running (Playwright stops it after this teardown), with the database and its WAL files open
+  for (const file of [BACKEND_DB, `${BACKEND_DB}-wal`, `${BACKEND_DB}-shm`]) {
+    try {
+      rmSync(file, { force: true });
+    } catch {
+      // Windows refuses to delete an open file: it stays in the temporary folder.
+    }
   }
 }
