@@ -410,7 +410,7 @@ Base URL: `http://localhost:3000/api/v1`
 - **Permissions:** hiker
 - **Path parameters:**
   - `hikeId`: required positive integer, hike identifier
-  - `memberId`: required positive integer, party member identifier, as returned by `POST /hikes`
+  - `memberId`: required positive integer, party member identifier, as returned in `partyMembers` by `GET /hikes` or `POST /hikes`
 - **Request body:**
   - `fullName`: required non-blank string, name and surname
   - `mobileNumber`: optional non-blank string, or `null`. If omitted or `null`, the member's phone number is removed
