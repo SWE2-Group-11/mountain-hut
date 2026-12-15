@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { CalendarDays, CalendarX, Clock, Pencil, Users, UtensilsCrossed } from 'lucide-react';
+import { CalendarDays, CalendarX, Pencil } from 'lucide-react';
 import type { Reservation } from '../../reservation/types/reservation.types';
 import { canChange, changeDeadlineText, CHANGE_CUTOFF_HOURS } from '../utils/changeWindow';
 import { bookingReference } from '../utils/bookingReference';
@@ -7,6 +7,8 @@ import { ChangeBookingPanel } from './ChangeBookingPanel';
 import { CancelBookingPanel } from './CancelBookingPanel';
 import type { CancelOutcome } from '../hooks/useCancelBooking';
 import { MealMenu } from '../../meal-menu/components/MealMenu';
+import { formatLongDate } from '../utils/formatLongDate';
+import { BookingSummary, FoodNeedsList } from './BookingFacts';
 
 interface BookingItemProps {
   booking: Reservation;
@@ -21,14 +23,6 @@ interface BookingItemProps {
   onCancelClose: () => void;
   onCancelled: (outcome: CancelOutcome) => void;
 }
-
-const formatLongDate = (date: string) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
 
 export const BookingItem: React.FC<BookingItemProps> = ({
   booking,
@@ -45,7 +39,6 @@ export const BookingItem: React.FC<BookingItemProps> = ({
 }) => {
   const itemRef = useRef<HTMLLIElement>(null);
   const changeable = canChange(booking);
-  const requirements = booking.requirements ?? [];
 
   // After a change, bring the booking into view: with several bookings it can be far down the page
   useEffect(() => {
@@ -95,55 +88,13 @@ export const BookingItem: React.FC<BookingItemProps> = ({
         )}
       </div>
 
-      <dl className="grid sm:grid-cols-3 gap-3 text-sm">
-        <div className="bg-[#FAF6EE] rounded-2xl px-4 py-3">
-          <dt className="text-xs uppercase tracking-wider text-[#7C8885] flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5" /> Time
-          </dt>
-          <dd className="font-semibold text-[#1C2826] mt-0.5">{booking.slot}</dd>
-        </div>
-        <div className="bg-[#FAF6EE] rounded-2xl px-4 py-3">
-          <dt className="text-xs uppercase tracking-wider text-[#7C8885] flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" /> Party
-          </dt>
-          <dd className="font-semibold text-[#1C2826] mt-0.5">
-            {booking.partySize} {booking.partySize === 1 ? 'person' : 'people'}
-          </dd>
-        </div>
-        <div className="bg-[#FAF6EE] rounded-2xl px-4 py-3">
-          <dt className="text-xs uppercase tracking-wider text-[#7C8885]">Seats</dt>
-          <dd className="font-semibold text-[#1C2826] mt-0.5">
-            {booking.seatings
-              .map((s) => `Table ${s.table_number}: ${s.assigned_seats}`)
-              .join(' · ')}
-          </dd>
-        </div>
-      </dl>
+      <BookingSummary booking={booking} />
 
       {/* The menu of the booked meal (while changing the booking, the panel below lets you pick another time) */}
       {!editing && <MealMenu menu={booking.menu} title={`Menu at ${booking.slot}`} />}
 
       {/* While changing the booking, the panel below shows the food needs (and lets you edit them) */}
-      {requirements.length > 0 && !editing && (
-        <div>
-          <span className="text-xs uppercase tracking-wider text-[#7C8885] flex items-center gap-1.5 mb-2">
-            <UtensilsCrossed className="w-3.5 h-3.5" /> Food needs
-          </span>
-          <ul className="space-y-1.5 text-sm">
-            {requirements.map((requirement, index) => (
-              <li
-                key={index}
-                className={`px-3 py-1.5 rounded-xl ${
-                  requirement.hasAllergies ? 'bg-[#FDECEC] text-[#B00020] font-semibold' : 'bg-[#FAF6EE] text-[#1C2826]'
-                }`}
-              >
-                {requirement.hasAllergies && 'Allergy: '}
-                {requirement.details}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {!editing && <FoodNeedsList requirements={booking.requirements} />}
 
       {!editing && !cancelling && !cancelled && (
         <p className="text-xs text-[#5A6865]">
