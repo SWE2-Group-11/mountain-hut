@@ -404,6 +404,22 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required permissions or must change their password
   - `500 Internal Server Error`: unexpected server error
 
+### GET /hikes/emergency-details - Access the emergency details of the missing hikes
+
+- **Description:** returns the route, party and emergency information of the missing hikes (still in progress at least 2 hours after their expected return), so the warden can pass it to rescue services. A hike leaves the list as soon as its hiker confirms the return
+- **Authentication:** required
+- **Permissions:** warden
+- **Responses:**
+  - `200 OK`: returns the missing hikes ordered by `expectedReturnAt` (earliest first), or `[]` if none. Each hike includes:
+    - `id`, `destination`, `route`, `passagePoints` (in route order), `plannedDepartureAt`, `expectedReturnAt` and `overdue` (always `true`)
+    - `hiker`: the hiker who registered the hike, with `id`, `fullname`, `mobileNumber`, `email`, `emergencyContact` and `notes` (both `null` if not provided)
+    - `overdueMinutes`: whole minutes elapsed since `expectedReturnAt`
+    - `partySize`: number of people taking part, the hiker included, `null` if not declared
+    - `partyMembers`: the known party members other than the hiker, each with `id`, `fullName` and `mobileNumber` (`null` if not provided); `[]` if none
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user is not the warden (employees included) or must change their password
+  - `500 Internal Server Error`: unexpected server error
+
 ### POST /hikes/:hikeId/completion - Cancel a hike or confirm a safe return
 
 - **Description:** applies the authenticated hiker's requested action to their hike. The server checks its current state and records the completion time together in one transaction
