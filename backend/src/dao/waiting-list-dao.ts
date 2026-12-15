@@ -4,6 +4,7 @@ import { SeatedAt } from "../models/entities/seated_at";
 import { replaceRequirements, type RequirementInput } from "./dietary-requirement-dao";
 import { insertSeatings, type WaitingReservation } from "./booking-dao";
 import type { Assignment } from "../domain/booking-rules";
+import { toTimestamp } from "../services/date-service";
 
 /** A waiting request in the queue of a slot. */
 export type WaitingRequest = { booking_id: number; party_size: number };
@@ -66,20 +67,21 @@ export const getWaitingRequests = (date: string, start_time: string): WaitingReq
  * Offers the seats to a waiting request: holds the seats in its slot and marks the booking as offered, atomically.
  * @param booking_id The id of the waiting booking.
  * @param assignment The seats to hold per table, in the slot of the request.
- * @param offered_at The time of the offer, UTC (YYYY-MM-DDTHH:MM:SSZ).
+ * @param offered_at The time of the offer.
  * @returns The seats held, or null if the booking is no longer waiting (withdrawn in the meantime).
  */
 export const makeOffer = (
     booking_id: number,
     assignment: Assignment[],
-    offered_at: string
+    offered_at: Date
 ): SeatedAt[] | null => db.transaction((): SeatedAt[] | null => {
     const request = db.prepare<[number], { slot_date: string; slot_start_time: string }>(
         "SELECT slot_date, slot_start_time FROM is_waiting_for WHERE booking_id = ?"
     ).get(booking_id);
     if (!request) return null;
 
-    db.prepare("UPDATE booking SET status = 'offered', offered_at = ? WHERE id = ?").run(offered_at, booking_id);
+    db.prepare("UPDATE booking SET status = 'offered', offered_at = ? WHERE id = ?")
+        .run(toTimestamp(offered_at), booking_id);
     db.prepare("DELETE FROM is_waiting_for WHERE booking_id = ?").run(booking_id);
     return insertSeatings(booking_id, request.slot_date, request.slot_start_time, assignment);
 })();
