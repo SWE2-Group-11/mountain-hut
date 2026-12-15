@@ -114,16 +114,19 @@ export const assignmentsToAvailabilityResponseDTO = (
 
 /**
  * Maps a complete reservation returned by the DAO to its response DTO.
+ * A waiting reservation has no seatings: its party size comes from the waiting list request.
  */
 export const reservationToResponseDTO = (
     reservation: Reservation
 ): CreateReservationResponseDTO =>
-    bookingDataToCreateReservationResponseDTO(
-        reservation.booking,
-        reservation.seatings,
-        reservation.dietary_requirements,
+    new CreateReservationResponseDTO(
+        reservation.booking.id,
         reservation.date,
-        reservation.start_time
+        reservation.start_time,
+        reservation.party_size,
+        (reservation.status === "waiting" ? [] : reservation.seatings)
+            .map((s) => new SeatingDTO(s.table_number, s.assigned_seats)),
+        reservation.dietary_requirements.map((r) => new RequirementDTO(r.allergy_flag, r.description)),
     );
 
 /**
