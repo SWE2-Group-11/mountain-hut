@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { CalendarDays, Clock, Pencil, Users, UtensilsCrossed } from 'lucide-react';
+import { CalendarDays, Pencil } from 'lucide-react';
 import type { StaffReservation } from '../../staff-reservation/types/staffReservation.types';
 import type { Reservation } from '../../reservation/types/reservation.types';
 import { bookingReference } from '../../my-bookings/utils/bookingReference';
 import { slotHasStarted } from '../../my-bookings/utils/changeWindow';
 import { ChangeBookingPanel } from '../../my-bookings/components/ChangeBookingPanel';
 import { MealMenu } from '../../meal-menu/components/MealMenu';
+import { formatLongDate } from '../../my-bookings/utils/formatLongDate';
+import { BookingSummary, FoodNeedsList } from '../../my-bookings/components/BookingFacts';
 
 interface ReservationCardProps {
   reservation: StaffReservation;
@@ -17,14 +19,6 @@ interface ReservationCardProps {
   onClose: () => void;
   onSaved: (updated: Reservation) => void;
 }
-
-const formatLongDate = (date: string) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
 
 // One reservation of the hiker. The staff can change it until its slot starts.
 export const ReservationCard: React.FC<ReservationCardProps> = ({
@@ -38,7 +32,6 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
 }) => {
   const itemRef = useRef<HTMLLIElement>(null);
   const started = slotHasStarted(reservation.date, reservation.slot);
-  const requirements = reservation.requirements ?? [];
 
   // After a change, bring the reservation into view: the hiker may have several
   useEffect(() => {
@@ -78,53 +71,13 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
         )}
       </div>
 
-      <dl className="grid sm:grid-cols-3 gap-3 text-sm">
-        <div className="bg-[#FAF6EE] rounded-2xl px-4 py-3">
-          <dt className="text-xs uppercase tracking-wider text-[#7C8885] flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5" /> Time
-          </dt>
-          <dd className="font-semibold text-[#1C2826] mt-0.5">{reservation.slot}</dd>
-        </div>
-        <div className="bg-[#FAF6EE] rounded-2xl px-4 py-3">
-          <dt className="text-xs uppercase tracking-wider text-[#7C8885] flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" /> Party
-          </dt>
-          <dd className="font-semibold text-[#1C2826] mt-0.5">
-            {reservation.partySize} {reservation.partySize === 1 ? 'person' : 'people'}
-          </dd>
-        </div>
-        <div className="bg-[#FAF6EE] rounded-2xl px-4 py-3">
-          <dt className="text-xs uppercase tracking-wider text-[#7C8885]">Seats</dt>
-          <dd className="font-semibold text-[#1C2826] mt-0.5">
-            {reservation.seatings.map((s) => `Table ${s.table_number}: ${s.assigned_seats}`).join(' · ')}
-          </dd>
-        </div>
-      </dl>
+      <BookingSummary booking={reservation} />
 
       {/* While changing the reservation, the form below lets the staff pick another time */}
       {!editing && <MealMenu menu={reservation.menu} title={`Menu at ${reservation.slot}`} />}
 
       {/* While changing the reservation, the form below shows the food needs (and lets the staff edit them) */}
-      {requirements.length > 0 && !editing && (
-        <div>
-          <span className="text-xs uppercase tracking-wider text-[#7C8885] flex items-center gap-1.5 mb-2">
-            <UtensilsCrossed className="w-3.5 h-3.5" /> Food needs
-          </span>
-          <ul className="space-y-1.5 text-sm">
-            {requirements.map((requirement, index) => (
-              <li
-                key={index}
-                className={`px-3 py-1.5 rounded-xl ${
-                  requirement.hasAllergies ? 'bg-[#FDECEC] text-[#B00020] font-semibold' : 'bg-[#FAF6EE] text-[#1C2826]'
-                }`}
-              >
-                {requirement.hasAllergies && 'Allergy: '}
-                {requirement.details}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {!editing && <FoodNeedsList requirements={reservation.requirements} />}
 
       {!editing && (
         <p className="text-xs text-[#5A6865]">
