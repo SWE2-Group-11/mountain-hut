@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
-// Shared by every spec. The backend runs on one in-memory database for the whole run (see
+// Shared by every spec. The backend runs on one database for the whole run (see
 // playwright.config.ts), and with fullyParallel every test may run at the same time as any other,
 // also those of its own spec. To stay independent:
 // - every spec works on its own days (today + an offset that no other spec uses, listed below);
@@ -27,6 +27,11 @@ import { test as base, expect, type APIRequestContext, type Locator, type Page }
 //  +370 confirm-arrival
 //  +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
 //  +401 define-menu: the furthest day with a menu, so it is first among the previous menus
+//
+// identify-overdue-hikers uses no day: it writes a missing hike in the backend's database (helpers/backend-db.ts).
+// Until it confirms that hike, every staff page also shows the alert pop-up (role "alert", top right), then for
+// a while the pop-up of the return (role "status"). The `page` fixture closes them whenever they get in the way
+// (see `keepHikeAlerts`); on a staff page, still look for the page's own alerts inside its main content.
 //
 // Tomorrow and the day after hold the seeded slots (backend/src/tests/fixtures/seed.sql): read them,
 // never book them or add slots to them.
@@ -66,6 +71,14 @@ export type Booking = {
 export type Hiker = { email: string; fullname: string; password: string; api: APIRequestContext };
 export type Email = { Subject: string; From: { Address: string }; Text: string; HTML: string };
 
+type Options = {
+  /**
+   * Leaves the pop-ups of the missing hikers on the staff pages. Off by default: the page closes them
+   * whenever they would cover what the test acts on or checks. For the tests about those pop-ups.
+   */
+  keepHikeAlerts: boolean;
+};
+
 type Fixtures = {
   /** Opens an API session of its own (no browser), logged in as `email` when given; closed after the test. */
   newApi: (email?: string, password?: string) => Promise<APIRequestContext>;
@@ -75,7 +88,26 @@ type Fixtures = {
   newHiker: (fullname?: string) => Promise<Hiker>;
 };
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures & Options>({
+  keepHikeAlerts: [false, { option: true }],
+  page: async ({ page, keepHikeAlerts }, use) => {
+    if (!keepHikeAlerts) {
+      const popup = page
+        .getByRole('alert').filter({ hasText: /^Hiker not back: / })
+        .or(page.getByRole('status').filter({ hasText: /^Hiker back safely: / }));
+      // "Close all" comes before the pop-ups, and is offered when more than one is open
+      const close = page
+        .getByRole('button', { name: 'Close all', exact: true })
+        .or(page.getByRole('button', { name: /^Close the (alert for|message about) / }))
+        .first();
+      await page.addLocatorHandler(popup.first(), async () => {
+        // The pop-up may be gone meanwhile, when the test has just left the staff pages. If it is still
+        // there, Playwright waits for it to be hidden after the handler, and fails the test if it is not.
+        await close.click({ timeout: 2_000 }).catch(() => {});
+      });
+    }
+    await use(page);
+  },
   newApi: async ({ playwright }, use) => {
     const opened: APIRequestContext[] = [];
     await use(async (email, password = PASSWORD) => {
@@ -196,22 +228,47 @@ export const freeSeats = async (api: APIRequestContext, date: string, start: str
 
 /**
  * Waits for the email with this subject sent to `to`, and returns it (text body with LF line
- * endings). Every test sends to addresses of its own, so the address finds its emails.
+ * endings). Every test sends to addresses of its own, so the address finds its emails. An address that
+ * every run shares, like the warden's, also has the emails of the earlier runs (Mailpit keeps them):
+ * `containing` then picks the email whose text has it, e.g. a time of this run.
  */
-export const waitForEmail = async (api: APIRequestContext, to: string, subject: string): Promise<Email> => {
-  let id: string | undefined;
+export const waitForEmail = async (
+  api: APIRequestContext,
+  to: string,
+  subject: string,
+  containing?: string,
+): Promise<Email> => {
+  let email: Email | undefined;
   await expect
     .poll(async () => {
       const response = await api.get(`${MAILPIT_API}/search`, { params: { query: `to:"${to}"`, limit: 50 } });
       const { messages } = (await response.json()) as { messages: { ID: string; Subject: string }[] };
-      id = messages.find((m) => m.Subject === subject)?.ID;
-      return id;
-    }, { message: `email "${subject}" to ${to}`, timeout: 10_000 })
-    .toBeDefined();
-  const email = (await (await api.get(`${MAILPIT_API}/message/${id}`)).json()) as Email;
-  // SMTP delivers the text body with CRLF line endings
-  return { ...email, Text: email.Text.replace(/\r\n/g, '\n') };
+      for (const { ID } of messages.filter((m) => m.Subject === subject)) {
+        const message = (await (await api.get(`${MAILPIT_API}/message/${ID}`)).json()) as Email;
+        // SMTP delivers the text body with CRLF line endings
+        const text = message.Text.replace(/\r\n/g, '\n');
+        if (containing === undefined || text.includes(containing)) {
+          email = { ...message, Text: text };
+          return true;
+        }
+      }
+      return false;
+    }, { message: `email "${subject}" to ${to}${containing ? ` with "${containing}"` : ''}`, timeout: 10_000 })
+    .toBe(true);
+  return email!;
 };
+
+/**
+ * A UTC time as the hike pages show it: "Thursday 3 December 2026 at 14:05". Formatted inside the browser,
+ * with the page's options, so it is in the browser's time zone whatever the machine running the tests.
+ */
+export const shownMoment = (page: Page, time: string) =>
+  page.evaluate((t) => {
+    const d = new Date(t);
+    const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const hour = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return `${day.format(d).replace(',', '')} at ${hour.format(d)}`;
+  }, time);
 
 /** Picks a day in a calendar (booking form or change form), moving month by month from the one shown. */
 export const pickDate = async (scope: Page | Locator, date: string) => {
