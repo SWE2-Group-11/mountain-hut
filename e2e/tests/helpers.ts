@@ -25,6 +25,7 @@ import { test as base, expect, type APIRequestContext, type Locator, type Page }
 //  +340..+354 define-menu
 //  +360..+362 monitor-occupancy
 //  +370 confirm-arrival
+//  +380 change-reservation
 //  +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
 //  +401 define-menu: the furthest day with a menu, so it is first among the previous menus
 //
