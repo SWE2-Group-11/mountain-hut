@@ -60,7 +60,7 @@ const profile = (id: number | null, booking_id: number | null = null): HikerProf
 });
 
 const saved = (hiker_id: number | null, requirements: DietaryRequirement[] = []) => ({
-    booking: new Booking(BOOKING_ID, hiker_id, "confirmed"),
+    booking: new Booking(BOOKING_ID, hiker_id),
     seatings: [new SeatedAt(BOOKING_ID, DAY, START_TIME, 1, 4)],
     dietary_requirements: requirements,
 });
