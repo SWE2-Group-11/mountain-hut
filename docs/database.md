@@ -19,7 +19,7 @@ Primary keys in **bold**, `*` = nullable.
 - staff(**account_id** → account, name, role)
 - slot(**date**, **start_time**, duration, menu\*)
 - slot_table(**(slot_date, slot_start_time)** → slot, **table_number**, seats)
-- booking(**id**, hiker_id\* → hiker, status, created_at, offered_at\*)
+- booking(**id**, hiker_id\* → hiker, status, offered_at\*)
 - is_waiting_for(**booking_id** → booking, (slot_date, slot_start_time) → slot, party_size)
 - temporary_hiker(**booking_id** → booking, full_name, mobile_number\*)
 - seated_at(**booking_id** → booking, **(slot_date, slot_start_time, table_number)** → slot_table, assigned_seats)
@@ -50,7 +50,7 @@ Primary keys in **bold**, `*` = nullable.
 - A hiker can create a booking only up to 2 hours before the slot start (`date` + `start_time`); staff can create one for a hiker until the slot starts.
 - A booking can be changed only up to 48 hours before the slot start.
 - Every booking belongs to exactly one of: a hiker (`booking.hiker_id`) or a temporary hiker (a row in `temporary_hiker`), never both and never none.
-- `booking.status` ∈ {`confirmed`, `waiting`, `offered`}. `created_at` and `offered_at` are UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+- `booking.status` ∈ {`confirmed`, `waiting`, `offered`}. `offered_at` is UTC (`YYYY-MM-DDTHH:MM:SSZ`).
 - Rows of a booking in each status (checked by the backend):
   - `waiting`: one `is_waiting_for` row, no `seated_at` rows, `offered_at` NULL;
   - `offered`: no `is_waiting_for` row, at least one `seated_at` row, `offered_at` set;
@@ -58,7 +58,7 @@ Primary keys in **bold**, `*` = nullable.
 - `offered_at` is set if and only if `status` = `offered` (checked by the DB); it is cleared when the hiker accepts the offer.
 - Seats of a pending offer are held in `seated_at`, so they count as taken until the offer is accepted or expires.
 - Only bookings of a hiker (`hiker_id` not NULL) can be `waiting` or `offered` (checked by the DB): temporary hikers have no email to receive the offer.
-- When seats are freed in a slot, the waiting request with the largest `party_size` that fits is offered first; ties go to the earliest `created_at`. Several offers can be pending at the same time if their party sizes fit in the freed seats.
+- When seats are freed in a slot, the waiting request with the largest `party_size` that fits is offered first; ties go to the earliest request (lowest `booking.id`). Several offers can be pending at the same time if their party sizes fit in the freed seats.
 - An offer expires at min(`offered_at` + 6 hours, slot start). The deadline is derived, not stored, so moving a slot earlier shortens it with no update.
 - Expired offers and waiting requests withdrawn by the hiker are deleted, like cancelled bookings.
 - From the slot start, `waiting` and `offered` bookings are no longer valid (derived from the slot time, no notification).

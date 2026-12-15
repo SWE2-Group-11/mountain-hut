@@ -62,7 +62,6 @@ CREATE TABLE booking (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     hiker_id INTEGER REFERENCES hiker(account_id),
     status     TEXT NOT NULL CHECK (status IN ('confirmed', 'waiting', 'offered')),
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) CHECK (created_at IS strftime('%Y-%m-%dT%H:%M:%SZ', created_at)),
     offered_at TEXT CHECK (offered_at IS NULL OR offered_at IS strftime('%Y-%m-%dT%H:%M:%SZ', offered_at)),
     CHECK ((status = 'offered') = (offered_at IS NOT NULL)),
     CHECK (status = 'confirmed' OR hiker_id IS NOT NULL)   -- temporary hikers have no email, cannot be notified
