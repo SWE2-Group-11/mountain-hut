@@ -422,3 +422,22 @@ Base URL: `http://localhost:3000/api/v1`
   - `404 Not Found`: the hike does not exist, or the member does not belong to it
   - `409 Conflict`: the hike has already started, or is completed or cancelled. The member remains unchanged
   - `500 Internal Server Error`: unexpected server error
+
+### POST /hikes/:hikeId/party-members - Add a party member
+
+- **Description:** adds the details of another known party member to the authenticated hiker's hike. Allowed only before `plannedDepartureAt`, while the hike is `registered`
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `hikeId`: required positive integer, hike identifier
+- **Request body:**
+  - `fullName`: required non-blank string, name and surname
+  - `mobileNumber`: optional non-blank string, or `null`
+- **Responses:**
+  - `201 Created`: returns the hike with its party, in the same shape as the `201` response of `POST /hikes`
+  - `400 Bad Request`: malformed JSON, invalid `hikeId`, or missing or invalid fields
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
+  - `404 Not Found`: the hike does not exist
+  - `409 Conflict`: the hike has already started, or is completed or cancelled, or all the declared party members (`partySize - 1`) already have their details. The party remains unchanged
+  - `500 Internal Server Error`: unexpected server error
