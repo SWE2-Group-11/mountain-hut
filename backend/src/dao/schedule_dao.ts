@@ -16,14 +16,15 @@ type WeekParams = { weekStart: string };
 type CopyParams = { source: string; target: string };
 
 /**
- * Checks if there are any bookings in the week starting at the given date.
+ * Checks if there are any bookings, whatever their status, in the week starting at the given date.
  */
 export const hasBookingsInWeek = (weekStart: string): boolean => {
     const found = db.prepare<WeekParams, {found: number}>(`
-        SELECT 1 AS found
-        FROM seated_at
-        WHERE slot_date >= @weekStart
-        AND slot_date < date(@weekStart, '+7 days')
+        SELECT 1 AS found FROM seated_at
+        WHERE slot_date >= @weekStart AND slot_date < date(@weekStart, '+7 days')
+        UNION ALL
+        SELECT 1 FROM is_waiting_for
+        WHERE slot_date >= @weekStart AND slot_date < date(@weekStart, '+7 days')
         LIMIT 1
     `).get({ weekStart })?.found === 1;
 

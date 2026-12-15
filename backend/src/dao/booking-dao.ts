@@ -1,5 +1,5 @@
 import { db } from "../database/database";
-import { Booking } from "../models/entities/booking";
+import { Booking, type BookingStatus } from "../models/entities/booking";
 import { replaceRequirements, type RequirementInput } from "./dietary-requirement-dao";
 import { SeatedAt } from "../models/entities/seated_at";
 import { TableSeating } from "../models/entities/table_seating";
@@ -66,8 +66,8 @@ export const saveBooking = (
         if (!assignment || (Array.isArray(assignment) && assignment.length === 0)) return null;
 
         const hiker_id = typeof hiker === "number" ? hiker : null;
-        const result = db.prepare("INSERT INTO booking (hiker_id) VALUES (?)").run(hiker_id);
-        const booking = new Booking(Number(result.lastInsertRowid), hiker_id);
+        const result = db.prepare("INSERT INTO booking (hiker_id, status) VALUES (?, 'confirmed')").run(hiker_id);
+        const booking = new Booking(Number(result.lastInsertRowid), hiker_id, "confirmed");
 
         if (typeof hiker !== "number") {
             db.prepare("INSERT INTO temporary_hiker (booking_id, full_name, mobile_number) VALUES (?, ?, ?)")
@@ -159,25 +159,43 @@ export const getSeatingsByBooking = (booking_id: number): SeatedAt[] => {
 /**
  * Retrieves a booking with its slot, party size, seatings and dietary requirements.
  * @param booking_id The id of the booking.
- * @returns The reservation, or null if it does not exist or has no seatings.
+ * @returns The reservation, or null if it does not exist or its data is incomplete.
  */
 export const getBooking = (booking_id: number): Reservation | null => {
-    const sql = `SELECT id, hiker_id
-                 FROM booking
-                 WHERE id = ?`;
-    const row = db.prepare<[number], { id: number; hiker_id: number | null }>(sql).get(booking_id);
+    const row = db.prepare<[number], { id: number; hiker_id: number | null; status: BookingStatus }>(
+        "SELECT id, hiker_id, status FROM booking WHERE id = ?"
+    ).get(booking_id);
     if (!row) return null;
+
+    const booking = new Booking(row.id, row.hiker_id, row.status);
+    const dietary_requirements = getDietaryRequirementsByBooking(booking_id);
+
+    // A waiting booking has no seats: its slot and party size are in is_waiting_for
+    if (row.status === "waiting") {
+        const request = db.prepare<[number], { slot_date: string; slot_start_time: string; party_size: number }>(
+            "SELECT slot_date, slot_start_time, party_size FROM is_waiting_for WHERE booking_id = ?"
+        ).get(booking_id);
+        if (!request) return null;
+        return {
+            booking,
+            date: request.slot_date,
+            start_time: request.slot_start_time,
+            party_size: request.party_size,
+            seatings: [],
+            dietary_requirements,
+        };
+    }
 
     const seatings = getSeatingsByBooking(booking_id);
     if (seatings.length === 0) return null;
 
     return {
-        booking: new Booking(row.id, row.hiker_id),
+        booking,
         date: seatings[0].slot_date,
         start_time: seatings[0].slot_start_time,
         party_size: seatings.reduce((sum, s) => sum + s.assigned_seats, 0),
-        seatings: seatings,
-        dietary_requirements: getDietaryRequirementsByBooking(booking_id),
+        seatings,
+        dietary_requirements,
     };
 };
 
@@ -211,16 +229,18 @@ export const getActiveBookingsByHiker = (hiker_id: number, now: string): Reserva
  * @param hiker_id The account of the hiker.
  * @param date The day of the slot (YYYY-MM-DD).
  * @param start_time The start time of the slot (HH:MM).
- * @returns true if the hiker already has a booking in the slot, false otherwise.
+ * @returns true if the hiker already has a booking in the slot, whatever its status, false otherwise.
  */
 export const hasBookingInSlot = (hiker_id: number, date: string, start_time: string): boolean => {
     const sql = `
-        SELECT 1
-        FROM booking b
-        JOIN seated_at sa ON sa.booking_id = b.id
-        WHERE b.hiker_id = ? AND sa.slot_date = ? AND sa.slot_start_time = ?
+        SELECT 1 FROM booking b JOIN seated_at sa ON sa.booking_id = b.id
+        WHERE b.hiker_id = @hiker_id AND sa.slot_date = @date AND sa.slot_start_time = @start_time
+        UNION ALL
+        SELECT 1 FROM booking b JOIN is_waiting_for w ON w.booking_id = b.id
+        WHERE b.hiker_id = @hiker_id AND w.slot_date = @date AND w.slot_start_time = @start_time
         LIMIT 1`;
-    return db.prepare<[number, string, string], { 1: number }>(sql).get(hiker_id, date, start_time) !== undefined;
+    return db.prepare<{ hiker_id: number; date: string; start_time: string }, { 1: number }>(sql)
+        .get({ hiker_id, date, start_time }) !== undefined;
 };
 
 /**

@@ -11,6 +11,7 @@ DELETE FROM hike;
 DELETE FROM dietary_requirement;
 DELETE FROM seated_at;
 DELETE FROM temporary_hiker;
+DELETE FROM is_waiting_for;
 DELETE FROM booking;
 DELETE FROM slot_table;
 DELETE FROM slot;

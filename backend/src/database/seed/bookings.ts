@@ -55,7 +55,7 @@ export const insertRandomBookings = (db: Database.Database, random: Random = Mat
         FROM slot_table st
         WHERE st.slot_date = ? AND st.slot_start_time = ?
         ORDER BY st.table_number`);
-    const insertBooking = db.prepare<[number | null]>("INSERT INTO booking (hiker_id) VALUES (?)");
+    const insertBooking = db.prepare<[number | null]>("INSERT INTO booking (hiker_id, status) VALUES (?, 'confirmed')");
     const insertTemporary = db.prepare<[number | bigint, string, string | null]>(
         "INSERT INTO temporary_hiker (booking_id, full_name, mobile_number) VALUES (?, ?, ?)");
     const insertSeats = db.prepare<[number | bigint, string, string, number, number]>(

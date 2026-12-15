@@ -28,11 +28,6 @@ export const db = openDatabase();
 export const isDatabaseEmpty = (): boolean =>
     !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account'").get();
 
-/** Adds the alert tables to an existing database without resetting its data. */
-export const ensureHikeAlertSchema = (): void => {
-    db.transaction(() => db.exec(readSql("schema", "hike-alerts.sql"))).immediate();
-};
-
 /**
  * Drops, recreates and seeds the whole database in a single transaction (see seed/index.ts).
  * If any step fails, the database is left unchanged.
@@ -40,12 +35,10 @@ export const ensureHikeAlertSchema = (): void => {
 export const resetDatabase = (): void => {
     const drop = readSql("schema", "drop.sql");
     const init = readSql("schema", "init.sql");
-    const hikeAlerts = readSql("schema", "hike-alerts.sql");
 
     db.transaction(() => {
         db.exec(drop);
         db.exec(init);
-        db.exec(hikeAlerts);
         seedDatabase(db);
     })();
 };
