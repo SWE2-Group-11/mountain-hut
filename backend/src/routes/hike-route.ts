@@ -2,6 +2,7 @@ import express, { type Request, type Response } from "express";
 import {
     confirmHikeCompletion,
     listActiveHikes,
+    listEmergencyDetails,
     listHikeAlerts,
     listMissingHikes,
     listOwnHikes,
@@ -18,6 +19,7 @@ import {
     type ActiveHikeResponseDTO,
     type CompleteHikeRequestDTO,
     type CompleteHikeResponseDTO,
+    type EmergencyDetailsResponseDTO,
     type GetActiveHikesRequestDTO,
     type GetHikeAlertsRequestDTO,
     type HikeAlertResponseDTO,
@@ -82,6 +84,16 @@ router.get(
     (req: Request, res: Response<HikeAlertResponseDTO[]>) => {
         const { afterId } = req.parsedQuery as GetHikeAlertsRequestDTO;
         res.json(listHikeAlerts(afterId));
+    }
+);
+
+// List the route, party and emergency information of the missing hikes (still in progress at least
+// two hours after their expected return), so the warden can pass it to rescue services
+router.get(
+    "/emergency-details",
+    requireRole("warden"),
+    (_req: Request, res: Response<EmergencyDetailsResponseDTO[]>) => {
+        res.json(listEmergencyDetails());
     }
 );
 
