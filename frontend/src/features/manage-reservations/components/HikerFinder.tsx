@@ -46,7 +46,12 @@ export const HikerFinder: React.FC<HikerFinderProps> = ({ onSelect }) => {
           {error}
         </p>
       )}
-      {noMatch && <p className="text-xs text-[#5A6865]">No hiker found. Check the spelling or search another way.</p>}
+      {noMatch && (
+        <p className="text-xs text-[#5A6865]">
+          No hiker found. Check the spelling or search by phone or email. A guest without an account is found only
+          until their slot starts.
+        </p>
+      )}
 
       {results.length > 0 && (
         <ul aria-label="Matching hikers" className="space-y-2">

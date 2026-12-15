@@ -48,8 +48,11 @@ export const HikerReservations: React.FC<HikerReservationsProps> = ({ hiker }) =
   }
   if (reservations.length === 0) {
     return (
-      <div className="bg-white rounded-3xl border border-[#EFEADF] p-8 text-center">
-        <p className="text-[#5A6865]">{hiker.fullname} has no upcoming reservations.</p>
+      <div className="bg-white rounded-3xl border border-[#EFEADF] p-8 text-center space-y-2">
+        <p className="text-[#1C2826] font-medium [overflow-wrap:anywhere]">{hiker.fullname} has no upcoming reservations.</p>
+        <p className="text-sm text-[#5A6865]">
+          A reservation whose slot has already started is not shown here, and it can no longer be changed.
+        </p>
       </div>
     );
   }
