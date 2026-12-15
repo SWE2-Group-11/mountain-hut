@@ -297,7 +297,7 @@ export const updateReservation = (
             throw new ForbiddenError("The reservation belongs to another user");
         }
         // Waiting requests have no seats and offers hold seats for the waiting list: only confirmed bookings can be changed
-        if (reservation.booking.status !== "confirmed") {
+        if (reservation.status !== "confirmed") {
             throw new ConflictError("Only confirmed reservations can be changed");
         }
         if (!isChangeOpen(reservation.date, reservation.start_time)) {
@@ -434,7 +434,7 @@ export const updateStaffReservation = (
             throw new NotFoundError("Reservation not found");
         }
         // Waiting requests have no seats and offers hold seats for the waiting list: only confirmed bookings can be changed
-        if (reservation.booking.status !== "confirmed") {
+        if (reservation.status !== "confirmed") {
             throw new ConflictError("Only confirmed reservations can be changed");
         }
 

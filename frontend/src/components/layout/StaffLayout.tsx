@@ -4,6 +4,7 @@ import logoImage from '../../assets/logo.jpeg';
 import { useAuth } from '../../features/auth/useAuth';
 import { UserMenu } from './UserMenu';
 import {
+  CalendarCheck,
   CalendarClock,
   CalendarPlus,
   CalendarRange,
@@ -31,6 +32,7 @@ const STAFF_PAGES = [
   { to: '/staff/menus', label: 'Menus', icon: UtensilsCrossed },
   { to: '/staff/occupancy', label: 'Occupancy', icon: ChartNoAxesColumn },
   { to: '/staff/hikes', label: 'Active hikes', icon: Mountain },
+  { to: '/staff/reservations', label: 'Change Reservations', icon: CalendarCheck },
   { to: '/staff/emergency', label: 'Emergency details', icon: Siren, wardenOnly: true },
 ];
 
