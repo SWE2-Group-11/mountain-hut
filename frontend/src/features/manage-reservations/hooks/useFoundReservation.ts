@@ -38,14 +38,18 @@ export function useFoundReservations(results: HikerMatch[]) {
           () => null,
         ),
       ),
-    ).then((entries) => {
-      if (cancelled) return;
-      const loaded: Record<string, FoundReservation[]> = {};
-      for (const entry of entries) {
-        if (entry) loaded[entry[0]] = entry[1].map(({ date, slot, partySize }) => ({ date, slot, partySize }));
-      }
-      setFound((previous) => ({ ...previous, ...loaded }));
-    });
+    ).then(
+      (entries) => {
+        if (cancelled) return;
+        const loaded: Record<string, FoundReservation[]> = {};
+        for (const entry of entries) {
+          if (entry) loaded[entry[0]] = entry[1].map(({ date, slot, partySize }) => ({ date, slot, partySize }));
+        }
+        setFound((previous) => ({ ...previous, ...loaded }));
+      },
+      // Every request already answers for itself above, so this cannot fail; a result without its reservations just shows none
+      () => undefined,
+    );
     return () => {
       cancelled = true;
     };
