@@ -314,6 +314,17 @@ export const addHikePartyMember = (hike_id: number, input: UpdateHikePartyMember
     ).run(hike_id, input.full_name, input.mobile_number);
 };
 
+/** Removes a known member of the specified hike.
+ * @param hike_id The id of the hike.
+ * @param member_id The id of the member to remove.
+ * @returns Whether a member of this hike matched the given ID.
+ */
+export const removeHikePartyMember = (hike_id: number, member_id: number): boolean =>
+    db.prepare<[number, number]>(
+        `DELETE FROM hike_party_member
+         WHERE hike_id = ? AND id = ?`
+    ).run(hike_id, member_id).changes > 0;
+
 /**
  * Marks a hike as completed, or as cancelled if `completed_at` is before its
  * planned departure (the state is derived from the times).
