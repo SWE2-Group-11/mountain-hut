@@ -151,5 +151,7 @@ router.delete(
     (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
         const { hikeId, memberId } = req.parsedParams as PartyMemberParamsDTO;
         res.json(removePartyMember(req.user!.id, hikeId, memberId));
+      }
+);
 
 export default router;
