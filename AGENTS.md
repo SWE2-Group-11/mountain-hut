@@ -5,7 +5,7 @@ Guidance for coding agents. It covers only what the docs below do not; read the 
 | Topic | Source |
 |---|---|
 | Components, backend layers and their dependency rules | [docs/architecture.md](docs/architecture.md) |
-| REST endpoints | [docs/api.md](docs/api.md) |
+| REST endpoints (OpenAPI 3.1) | [docs/api.json](docs/api.json) |
 | Schema, rules and SQL scripts | [docs/database.md](docs/database.md) |
 | Libraries and tools | [docs/stack.md](docs/stack.md) |
 | Branches, commits, PRs, Definition of Done, docs that must match the code | [docs/working-agreement.md](docs/working-agreement.md) |
