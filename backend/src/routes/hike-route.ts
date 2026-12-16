@@ -19,7 +19,6 @@ import {
     PartyMemberParamsSchema,
     GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
-    PartyMemberParamsSchema,
     RegisterHikeRequestSchema,
     UpdatePartyMemberRequestSchema,
     type ActiveHikeResponseDTO,
@@ -34,7 +33,6 @@ import {
     type PartyMemberParamsDTO,
     type PopularHikeResponseDTO,
     type RegisteredHikeResponseDTO,
-    type PartyMemberParamsDTO,
     type UpdatePartyMemberRequestDTO
 } from "../models/dto/hike-dto";
 import { requireRole } from "../services/auth-service";
