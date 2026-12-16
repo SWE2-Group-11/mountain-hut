@@ -219,6 +219,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `hikerId`: required positive integer, account id of a registered hiker. Any other parameter is rejected
 - **Responses:**
   - `200 OK` returns the reservations ordered by slot date and time, or `[]` if none match. Each reservation includes `id`, `date`, `slot`, `partySize`, `seatings`, `requirements`, and `menu`. The `menu` field contains the original Markdown for the booked slot, or `null` if no menu has been set.
+    - Waiting list requests include `status: "waiting"` and have an empty `seatings` array. Pending offers include `status: "offered"`. Confirmed reservations omit `status`.
   - `400 Bad Request`: (staff) missing or invalid `hikerId`, or an unknown parameter
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions, or must change their password
@@ -242,9 +243,10 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### DELETE /reservations/:reservationId - Cancel a reservation
 
-- **Description:** cancels a reservation, releasing its seats so they can be booked by other guests; there are no time constraints, a reservation can be cancelled at any time
+- **Description:** cancels a reservation, withdraws a waiting list request or declines a pending offer. This endpoint has no cancellation deadline.
+  - When a cancellation or decline releases seats before the slot starts, the system offers them to eligible parties on the waiting list.
   - a hiker can cancel only their own reservations
-  - the warden can cancel any reservation; if it belongs to a registered hiker, the hiker is notified by email
+  - the warden can cancel any reservation. When a registered hiker already has seats assigned, the hiker is notified by email.
 - **Authentication:** required
 - **Permissions:** hiker, warden
 - **Path parameters:**

@@ -47,7 +47,7 @@ Primary keys in **bold**, `*` = nullable.
 - `assigned_seats` ≥ 1.
 - Party size of a booking = SUM(`assigned_seats`) if it is `confirmed` or `offered`, `is_waiting_for.party_size` if it is `waiting`.
 - A hiker can have at most one booking per slot, counting `waiting` and `offered` bookings too.
-- A hiker can create a booking only up to 2 hours before the slot start (`date` + `start_time`); staff can create one for a hiker until the slot starts.
+- A hiker can book seats up to 2 hours before the slot start (`date` + `start_time`). Staff can book seats for a hiker until the slot starts. A hiker can join the waiting list before the slot starts if there are insufficient free seats for the party.
 - A booking can be changed only up to 48 hours before the slot start.
 - Every booking belongs to exactly one of: a hiker (`booking.hiker_id`) or a temporary hiker (a row in `temporary_hiker`), never both and never none.
 - `booking.status` ∈ {`confirmed`, `waiting`, `offered`}. `offered_at` is UTC (`YYYY-MM-DDTHH:MM:SSZ`).
@@ -58,10 +58,10 @@ Primary keys in **bold**, `*` = nullable.
 - `offered_at` is set if and only if `status` = `offered` (checked by the DB); it is cleared when the hiker accepts the offer.
 - Seats of a pending offer are held in `seated_at`, so they count as taken until the offer is accepted or expires.
 - Only bookings of a hiker (`hiker_id` not NULL) can be `waiting` or `offered` (checked by the DB): temporary hikers have no email to receive the offer.
-- When seats are freed in a slot, the waiting request with the largest `party_size` that fits is offered first; ties go to the earliest request (lowest `booking.id`). Several offers can be pending at the same time if their party sizes fit in the freed seats.
+- When seats are freed in a slot, the waiting request with the largest `party_size` that fits is offered first. Ties go to the earliest request (lowest `booking.id`). The system keeps offering seats while another waiting party fits. A cancellation, a reservation change that frees seats, or an offer expiry triggers this process. The transaction that releases the seats also saves the new offers. Email notifications are sent after the transaction commits.
 - An offer expires at min(`offered_at` + 6 hours, slot start). The deadline is derived, not stored, so moving a slot earlier shortens it with no update.
 - Expired offers and waiting requests withdrawn by the hiker are deleted, like cancelled bookings.
-- From the slot start, `waiting` and `offered` bookings are no longer valid (derived from the slot time, no notification).
+- The server checks for expired offers and started slots on startup and once a minute. It removes `waiting` and `offered` bookings for started slots without sending a notification. An offer can only be accepted before its deadline, even between checks.
 - `hike.planned_departure_at`, `hike.expected_return_at` and `hike.completed_at` are UTC (`YYYY-MM-DDTHH:MM:SSZ`); `expected_return_at` > `planned_departure_at`.
 - The state of a hike is derived from its times, with no extra column:
   - registered: `completed_at` is NULL and now < `planned_departure_at`;

@@ -1,5 +1,6 @@
 import { app } from "./app";
-import { APP_PORT, RESET_DB } from "./config/config";
+import { APP_PORT, RESET_DB, WAITING_LIST_CHECK_INTERVAL_MS } from "./config/config";
+import { processWaitingListExpirations } from "./controllers/waiting-list-controller";
 import { isDatabaseEmpty, resetDatabase } from "./database/database.js";
 import { startHikeAlertChecks } from "./notifications/hike-alerts";
 
@@ -13,4 +14,14 @@ if (RESET_DB || isDatabaseEmpty()) {
 app.listen(APP_PORT, () => {
     console.log(`Server listening on http://localhost:${APP_PORT}`);
     startHikeAlertChecks();
+    const checkWaitingList = () => {
+        try {
+            processWaitingListExpirations();
+        } catch (error) {
+            console.error("Could not check the waiting list:", error);
+        }
+    };
+
+    checkWaitingList();
+    setInterval(checkWaitingList, WAITING_LIST_CHECK_INTERVAL_MS).unref();
 });

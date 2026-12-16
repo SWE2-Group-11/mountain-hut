@@ -29,6 +29,9 @@ vi.mock("../../dao/booking-dao", () => ({
     getTablesAvailability: vi.fn(),
 }));
 vi.mock("../../dao/dietary-requirement-dao", () => ({ replaceRequirements: vi.fn() }));
+vi.mock("../../controllers/waiting-list-controller", () => ({
+    offerWaitingListSeats: vi.fn(() => []),
+}));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 vi.mock("../../notifications/booking-confirmation", () => ({ notifyBookingCreated: vi.fn() }));
 vi.mock("../../notifications/booking-change", () => ({ notifyBookingChanged: vi.fn() }));
