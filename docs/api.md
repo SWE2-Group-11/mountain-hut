@@ -313,7 +313,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required role or must change their password
   - `409 Conflict`: the hiker has a hike in progress (departed and not confirmed yet, overdue included), or the new hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored)
   - `500 Internal Server Error`: unexpected server error
-- **Note:** adding a party member or changing a member's details after registration (`addPartyMember` and `updatePartyMember` in the hike controller) has no endpoint yet: the routes are planned in MH-357
+- **Note:** after registration, known party members can be added with `POST /hikes/:hikeId/party-members` and their details changed with `PUT /hikes/:hikeId/party-members/:memberId`, until the hike starts
 
 ### DELETE /hikes/:hikeId/party-members/:memberId - Remove a party member
 
@@ -455,4 +455,43 @@ Base URL: `http://localhost:3000/api/v1`
   - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
   - `404 Not Found`: the hike does not exist
   - `409 Conflict`: the action is incompatible with the hike's current state, including hikes already completed or cancelled. The hike remains unchanged
+  - `500 Internal Server Error`: unexpected server error
+
+### PUT /hikes/:hikeId/party-members/:memberId - Update a party member
+
+- **Description:** replaces the details of a known party member of the authenticated hiker's hike. Allowed only before `plannedDepartureAt`, while the hike is `registered`
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `hikeId`: required positive integer, hike identifier
+  - `memberId`: required positive integer, party member identifier, as returned in `partyMembers` by `GET /hikes` or `POST /hikes`
+- **Request body:**
+  - `fullName`: required non-blank string, name and surname
+  - `mobileNumber`: optional non-blank string, or `null`. If omitted or `null`, the member's phone number is removed
+- **Responses:**
+  - `200 OK`: returns the hike with its party, in the same shape as the `201` response of `POST /hikes`
+  - `400 Bad Request`: malformed JSON, invalid `hikeId` or `memberId`, or missing or invalid fields
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
+  - `404 Not Found`: the hike does not exist, or the member does not belong to it
+  - `409 Conflict`: the hike has already started, or is completed or cancelled. The member remains unchanged
+  - `500 Internal Server Error`: unexpected server error
+
+### POST /hikes/:hikeId/party-members - Add a party member
+
+- **Description:** adds the details of another known party member to the authenticated hiker's hike. Allowed only before `plannedDepartureAt`, while the hike is `registered`
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `hikeId`: required positive integer, hike identifier
+- **Request body:**
+  - `fullName`: required non-blank string, name and surname
+  - `mobileNumber`: optional non-blank string, or `null`
+- **Responses:**
+  - `201 Created`: returns the hike with its party, in the same shape as the `201` response of `POST /hikes`
+  - `400 Bad Request`: malformed JSON, invalid `hikeId`, or missing or invalid fields
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user does not have the required role or must change their password, or the hike belongs to another user
+  - `404 Not Found`: the hike does not exist
+  - `409 Conflict`: the hike has already started, or is completed or cancelled, or all the declared party members (`partySize - 1`) already have their details. The party remains unchanged
   - `500 Internal Server Error`: unexpected server error
