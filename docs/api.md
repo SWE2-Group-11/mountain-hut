@@ -315,6 +315,23 @@ Base URL: `http://localhost:3000/api/v1`
   - `500 Internal Server Error`: unexpected server error
 - **Note:** after registration, known party members can be added with `POST /hikes/:hikeId/party-members` and their details changed with `PUT /hikes/:hikeId/party-members/:memberId`, until the hike starts
 
+### DELETE /hikes/:hikeId/party-members/:memberId - Remove a party member
+
+- **Description:** Removes a known party member from one of the authenticated hiker's registered hikes before its planned departure time. The declared `partySize` stays the same.
+- **Authentication:** Required
+- **Permissions:** Hiker who registered the hike
+- **Path parameters:**
+  - `hikeId` and `memberId` must be positive integers.
+- **Request body:** None
+- **Responses:**
+  - `200 OK` returns the same hike object as `POST /hikes`, with the remaining `partyMembers`.
+  - `400 Bad Request` if either path parameter is invalid.
+  - `401 Unauthorized` if the user is unauthenticated.
+  - `403 Forbidden` if the user lacks the required role, must change their password, or the hike belongs to another hiker.
+  - `404 Not Found` if the hike does not exist or the party member does not belong to it.
+  - `409 Conflict` if the hike has reached its planned departure time or is completed or cancelled.
+  - `500 Internal Server Error` for an unexpected server error.
+
 ### GET /hikes/popular - Get predefined hikes
 
 - **Description:** returns predefined hikes that can be reused when registering a hike

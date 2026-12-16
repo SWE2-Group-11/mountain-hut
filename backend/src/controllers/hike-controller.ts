@@ -6,7 +6,8 @@ import {
     getHikesByHiker,
     getPopularHikes,
     saveHike,
-    updateHikePartyMember
+    updateHikePartyMember,
+    removeHikePartyMember
 } from '../dao/hike-dao';
 import { getHikeAlerts } from '../dao/hike-alert-dao';
 import { inTransaction } from '../database/database';
@@ -102,6 +103,50 @@ export const registerHike = (
 }
 
 /**
+ * Helpers to retrieve a hike of the authenticated hiker that can be modified.
+ * @param hikerId The account ID of the authenticated hiker.
+ * @param hikeId The hike ID.
+ * @throws NotFoundError if the hike does not exist.
+ * @throws ForbiddenError if the hike belongs to another hiker.
+ * @throws ConflictError if the hike has already started, or is completed or cancelled.
+ * @returns The hike of the authenticated hiker that can be modified.
+ */
+const getEditablePartyHike = (hikerId: number, hikeId: number) => {
+    const hike = getHikeById(hikeId);
+    if (!hike)
+        throw new NotFoundError("The hike does not exist");
+    if (hike.hiker_id !== hikerId)
+        throw new ForbiddenError("This hike does not belong to the authenticated hiker");
+    if (!canChangeParty(hike, new Date()))
+        throw new ConflictError("The party can be changed only before the hike starts");
+
+    return hike;
+};
+
+/** Removes a known member and returns the hike with its remaining party.
+ * @param hikerId The account ID of the authenticated hiker.
+ * @param hikeId The hike ID.
+ * @param memberId The party member ID.
+ * @returns The hike with its updated party.
+ * @throws NotFoundError if the hike does not exist, or the member does not belong to it.
+ * @throws ForbiddenError if the hike belongs to another hiker.
+ * @throws ConflictError if the hike has already started, or is completed or cancelled.
+*/
+export const removePartyMember = (
+    hikerId: number,
+    hikeId: number,
+    memberId: number,
+): RegisteredHikeResponseDTO =>
+    inTransaction(() => {
+        getEditablePartyHike(hikerId, hikeId);
+
+        if (!removeHikePartyMember(hikeId, memberId))
+            throw new NotFoundError("The party member does not exist");
+
+        return hikeWithPartyToResponseDTO(getHikeById(hikeId)!);
+    });
+
+/**
  * Replaces the details of a known party member of a hike of the authenticated hiker,
  * allowed only before the hike starts.
  * @param hikerId The account ID of the authenticated hiker.
@@ -120,13 +165,7 @@ export const updatePartyMember = (
     request: UpdatePartyMemberRequestDTO,
 ): RegisteredHikeResponseDTO =>
     inTransaction(() => {
-        const hike = getHikeById(hikeId);
-        if (!hike)
-            throw new NotFoundError("The hike does not exist");
-        if (hike.hiker_id !== hikerId)
-            throw new ForbiddenError("This hike does not belong to the authenticated hiker");
-        if (!canChangeParty(hike, new Date()))
-            throw new ConflictError("The party can be changed only before the hike starts");
+        void getEditablePartyHike(hikerId, hikeId);
 
         if (!updateHikePartyMember(hikeId, memberId, partyMemberDTOToInput(request)))
             throw new NotFoundError("The party member does not exist");
@@ -152,13 +191,8 @@ export const addPartyMember = (
     request: UpdatePartyMemberRequestDTO,
 ): RegisteredHikeResponseDTO =>
     inTransaction(() => {
-        const hike = getHikeById(hikeId);
-        if (!hike)
-            throw new NotFoundError("The hike does not exist");
-        if (hike.hiker_id !== hikerId)
-            throw new ForbiddenError("This hike does not belong to the authenticated hiker");
-        if (!canChangeParty(hike, new Date()))
-            throw new ConflictError("The party can be changed only before the hike starts");
+        const hike = getEditablePartyHike(hikerId, hikeId);
+        
         if (!partyFitsSize(hike.party_size, hike.party_members.length + 1))
             throw new ConflictError("All the declared party members already have their details");
 
