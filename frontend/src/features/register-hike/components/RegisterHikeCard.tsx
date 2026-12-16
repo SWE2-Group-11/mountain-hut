@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, Mountain, Plus, Route, Users, X } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, Mountain, Plus, Route, Undo2, Users, X } from 'lucide-react';
 import { useRegisterHike } from '../hooks/useRegisterHike';
 import { formatDuration, formatMoment } from '../utils/hikeTime';
 import { partySizeText } from '../utils/partyText';
@@ -119,7 +119,7 @@ export const RegisterHikeCard: React.FC = () => {
         <StepTitle n={1} icon={<Mountain className="w-5 h-5" />}>
           Start from a popular hike
         </StepTitle>
-        <p className="text-sm text-[#5A6865]">Pick one to fill in the form below, or skip this and write your own.</p>
+        <p className="text-sm text-[#5A6865]">Pick one to fill in the form below, or skip this and write your own. Pick it again, or use Undo, to take it back.</p>
         {h.popularLoading ? (
           <p className="text-xs text-[#7C8885]">Loading the popular hikes...</p>
         ) : h.popularFailed ? (
@@ -135,7 +135,7 @@ export const RegisterHikeCard: React.FC = () => {
                   <button
                     type="button"
                     aria-pressed={active}
-                    onClick={() => h.selectPopular(hike)}
+                    onClick={() => (active ? h.undoPopular() : h.selectPopular(hike))}
                     className={`w-full text-left rounded-2xl border px-4 py-3 transition-colors cursor-pointer ${
                       active
                         ? 'border-[#234E39] bg-[#EAF3EE]'
@@ -154,6 +154,16 @@ export const RegisterHikeCard: React.FC = () => {
               );
             })}
           </ul>
+        )}
+        {h.activePopularId !== null && (
+          <button
+            type="button"
+            onClick={h.undoPopular}
+            className="flex items-center gap-1.5 text-sm font-medium text-[#234E39] underline cursor-pointer"
+          >
+            <Undo2 className="w-4 h-4" />
+            Undo this choice
+          </button>
         )}
       </section>
 
