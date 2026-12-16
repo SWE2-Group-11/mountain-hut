@@ -101,7 +101,7 @@ describe("Reserve for a hiker - integration", () => {
                 label: "a new hiker with an emergency_contact of 201 characters",
                 hiker: { ...REGISTERED, emergency_contact: "a".repeat(201) },
             },
-            // api.md: "no other fields are accepted in a staff request"
+            // api.json: "no other fields are accepted in a staff request"
             { label: "a hiker with a field its mode does not define", hiker: { ...REGISTERED, password: "chosen-by-staff" } },
         ])("rejects $label without saving anything", async ({ hiker }) => {
             const before = databaseState();

@@ -20,7 +20,7 @@ vi.mock("../../notifications/mail-sender", () => import("../fake-mail-sender"));
  * Requirement: an employee sees the booked and remaining capacity of every time slot.
  * Decided in MH-260/MH-263: one day per request; every slot of that day is listed (full and
  * empty ones too); a day without slots gives []; employee and warden only.
- * Contract: docs/api.md, GET /slots/occupancy. Expected values come from fixtures/seed.sql.
+ * Contract: docs/api.json, GET /slots/occupancy. Expected values come from fixtures/seed.sql.
  */
 
 const OCCUPANCY_URL = "/api/v1/slots/occupancy";

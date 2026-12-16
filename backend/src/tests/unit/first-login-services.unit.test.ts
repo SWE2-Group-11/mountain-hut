@@ -49,7 +49,7 @@ beforeEach(() => {
 
 describe("requireAuthenticated (unit)", () => {
     it("answers 401 to a visitor and stops the request", () => {
-        // Why: api.md - the password change requires authentication
+        // Why: api.json - the password change requires authentication
         requireAuthenticated(fakeReq(), res as unknown as Response, next);
 
         expect(res.statusCode).toBe(401);
@@ -58,7 +58,7 @@ describe("requireAuthenticated (unit)", () => {
     });
 
     it("lets through an account that must change the password", () => {
-        // Why: api.md - allowed even while must_change_password is true
+        // Why: api.json - allowed even while must_change_password is true
         requireAuthenticated(fakeReq({ id: 7, role: "hiker", must_change_password: true }), res as unknown as Response, next);
 
         expect(nextCalls).toEqual([[]]);
@@ -76,7 +76,7 @@ describe("requireRole: must_change_password (unit)", () => {
     it.each(["hiker", "employee", "warden"] as const)(
         "answers 403 Password change required to a %s with the right role who must change the password",
         (role) => {
-            // Why: api.md - every other route answers 403 ("Password change required") until the change
+            // Why: api.json - every other route answers 403 ("Password change required") until the change
             requireRole(role)(fakeReq({ id: 7, role, must_change_password: true }), res as unknown as Response, next);
 
             expect(res.statusCode).toBe(403);
@@ -100,7 +100,7 @@ describe("requireRole: must_change_password (unit)", () => {
     });
 
     it("still answers 401, not 403, to a visitor", () => {
-        // Why: api.md - 401 if not authenticated
+        // Why: api.json - 401 if not authenticated
         requireRole("hiker")(fakeReq(), res as unknown as Response, next);
 
         expect(res.statusCode).toBe(401);
@@ -110,7 +110,7 @@ describe("requireRole: must_change_password (unit)", () => {
 
 describe("accountEntityToResponseDTO: login response (unit)", () => {
     it("copies must_change_password true for an account created by staff", () => {
-        // Why: api.md - accounts created by staff have must_change_password: true in the login response
+        // Why: api.json - accounts created by staff have must_change_password: true in the login response
         const hiker = new Hiker(7, "anna.neri@mountainhut.test", "salt", "hash", true, "Anna Neri", "+39 333 444 5555", null, null);
 
         expect(accountEntityToResponseDTO(hiker)).toEqual({
@@ -143,7 +143,7 @@ describe("verifyPassword (unit)", () => {
     });
 
     it("refuses a wrong password", () => {
-        // Why: api.md - a wrong current_password gives 401
+        // Why: api.json - a wrong current_password gives 401
         expect(verifyPassword("wrong-password", salt, hash)).toBe(false);
     });
 
@@ -156,7 +156,7 @@ describe("verifyPassword (unit)", () => {
 
 describe("generateResetToken (unit)", () => {
     it("returns a URL-safe token of 43 characters", () => {
-        // Why: api.md - the token goes in the query string of the reset link
+        // Why: api.json - the token goes in the query string of the reset link
         expect(generateResetToken()).toMatch(/^[A-Za-z0-9_-]{43}$/);
     });
 

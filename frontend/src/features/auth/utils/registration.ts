@@ -1,7 +1,7 @@
 import { passwordLengthError } from './changePassword';
 import { isValidEmail } from '../utils/emailValidation';
 
-// Same limit as the backend (docs/api.md, POST /accounts)
+// Same limit as the backend (docs/api.json, POST /accounts)
 export const MAX_TEXT_LENGTH = 200;
 
 export interface RegistrationForm {

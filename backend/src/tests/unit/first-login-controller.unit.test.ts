@@ -57,7 +57,7 @@ beforeEach(() => {
 
 describe("PUT /accounts/current/password — changePassword controller", () => {
     it("returns the account with must_change_password false after the first-login change", () => {
-        // Why: api.md - 200 returns id, email, role and must_change_password (false)
+        // Why: api.json - 200 returns id, email, role and must_change_password (false)
         const response = changePassword(ACCOUNT_ID, { current_password: CURRENT, new_password: NEW_PASSWORD });
 
         expect(response).toBeInstanceOf(AccountResponseDTO);
@@ -81,7 +81,7 @@ describe("PUT /accounts/current/password — changePassword controller", () => {
     });
 
     it("throws UnauthorizedError when the current password is wrong", () => {
-        // Why: api.md - 401 if current_password is wrong
+        // Why: api.json - 401 if current_password is wrong
         vi.mocked(verifyPassword).mockReturnValue(false);
 
         expect(() => changePassword(ACCOUNT_ID, { current_password: "wrong", new_password: NEW_PASSWORD }))
@@ -118,7 +118,7 @@ describe("POST /accounts/password-reset/confirm — resetPassword controller", (
     });
 
     it("throws BadRequestError for an unknown, used, replaced or expired token", () => {
-        // Why: api.md - 400 if the token is unknown, already used, replaced by a newer link or expired
+        // Why: api.json - 400 if the token is unknown, already used, replaced by a newer link or expired
         vi.mocked(consumeResetToken).mockReturnValue(false);
 
         expect(() => resetPassword({ token: PLAIN_TOKEN, new_password: NEW_PASSWORD })).toThrow(BadRequestError);

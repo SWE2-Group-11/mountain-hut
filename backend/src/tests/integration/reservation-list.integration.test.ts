@@ -133,7 +133,7 @@ describe("GET /api/v1/reservations", () => {
     });
 
     it("hides the bookings whose slot has already started", async () => {
-        // api.md: only active bookings (slot not started yet). At 12:30 the 12:00 meal has begun.
+        // api.json: only active bookings (slot not started yet). At 12:30 the 12:00 meal has begun.
         setNow(huTime(D1, "12:30"));
 
         const res = await mario.get(RESERVATIONS_URL);

@@ -102,7 +102,7 @@ test.describe('First login after employee registration (MH-171)', () => {
   test('a hiker who forgot the password gets an email whose link sets a new one, once', async ({
     page, warden, newApi,
   }) => {
-    // PO: in any case the hiker can recover the password via email; api.md: the link works only once
+    // PO: in any case the hiker can recover the password via email; api.json: the link works only once
     const hiker = await createHikerByStaff(warden, await newApi(EMPLOYEE), '16:00');
 
     await page.goto('/login');
