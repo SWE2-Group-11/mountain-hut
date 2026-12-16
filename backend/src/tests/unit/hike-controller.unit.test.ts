@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPartyMember, confirmHikeCompletion, listPopularHikes, registerHike, updatePartyMember } from "../../controllers/hike-controller";
-import { addHikePartyMember, completeHike, getHikeById, getHikesByHiker, getPopularHikes, saveHike, updateHikePartyMember } from "../../dao/hike-dao";
+import { addPartyMember, confirmHikeCompletion, listEmergencyDetails, listPopularHikes, registerHike, updatePartyMember } from "../../controllers/hike-controller";
+import { addHikePartyMember, completeHike, getActiveHikes, getHikeById, getHikesByHiker, getPopularHikes, saveHike, updateHikePartyMember } from "../../dao/hike-dao";
 import { inTransaction } from "../../database/database";
 import { type PartyMemberRequestDTO, type RegisterHikeRequestDTO } from "../../models/dto/hike-dto";
+import { ActiveHike } from "../../models/entities/active_hike";
 import { Hike } from "../../models/entities/hike";
 import { HikePartyMember } from "../../models/entities/hike_party_member";
 import { PopularHike } from "../../models/entities/popular_hike";
@@ -16,7 +17,7 @@ import { NotFoundError } from "../../models/errors/notfound-error";
 // Isolate persistence; keep real response mapping
 vi.mock("../../dao/hike-dao", () => ({
     saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn(), getHikeById: vi.fn(), completeHike: vi.fn(),
-    updateHikePartyMember: vi.fn(), addHikePartyMember: vi.fn(),
+    updateHikePartyMember: vi.fn(), addHikePartyMember: vi.fn(), getActiveHikes: vi.fn(),
 }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 
@@ -353,5 +354,92 @@ describe("party changes — updatePartyMember and addPartyMember controllers", (
 
             expect(() => addPartyMember(HIKER_ID, HIKE_ID, NEW_DETAILS)).not.toThrow();
         });
+    });
+});
+
+describe("emergency details — listEmergencyDetails controller", () => {
+    // NOW is 08:00: a hike is missing when it was expected back at or before 06:00
+    const missingHike = (id: number, expectedReturnAt: string, overrides: Partial<ActiveHike> = {}): ActiveHike =>
+        Object.assign(new ActiveHike(id, 3, "Mario Rossi", "+39 333 123 4567", "Giulia Rossi, +39 333 765 4321",
+            "Viso Mozzo", "via the Chiaretto lake", ["Pian del Re", "Chiaretto lake"],
+            "2030-06-14T23:00:00Z", expectedReturnAt, true, "mario.rossi@mountainhut.test", "Allergic to bees",
+            3, [new HikePartyMember(id, 10, "Anna Rossi", "+39 333 000 0000"), new HikePartyMember(id, 11, "Luca Rossi", null)]),
+        overrides);
+
+    // Fake DAO honouring its contract: with `returnedBefore`, only the hikes expected back by then
+    const daoHolds = (...hikes: ActiveHike[]) =>
+        vi.mocked(getActiveHikes).mockImplementation((_now, returnedBefore) =>
+            hikes.filter((h) => !returnedBefore || Date.parse(h.expected_return_at) <= returnedBefore.getTime()));
+
+    it("returns an empty list when no hike is in progress", () => {
+        daoHolds();
+
+        expect(listEmergencyDetails()).toStrictEqual([]);
+    });
+
+    it("returns the route, party and emergency information of a missing hike", () => {
+        daoHolds(missingHike(1, "2030-06-15T05:29:30Z"));
+
+        expect(listEmergencyDetails()).toStrictEqual([{
+            id: 1,
+            hiker: {
+                id: 3,
+                fullname: "Mario Rossi",
+                mobileNumber: "+39 333 123 4567",
+                emergencyContact: "Giulia Rossi, +39 333 765 4321",
+                email: "mario.rossi@mountainhut.test",
+                notes: "Allergic to bees",
+            },
+            destination: "Viso Mozzo",
+            route: "via the Chiaretto lake",
+            passagePoints: ["Pian del Re", "Chiaretto lake"],
+            plannedDepartureAt: "2030-06-14T23:00:00Z",
+            expectedReturnAt: "2030-06-15T05:29:30Z",
+            overdue: true,
+            overdueMinutes: 150,
+            partySize: 3,
+            partyMembers: [
+                { id: 10, fullName: "Anna Rossi", mobileNumber: "+39 333 000 0000" },
+                { id: 11, fullName: "Luca Rossi", mobileNumber: null },
+            ],
+        }]);
+    });
+
+    it("returns null contacts, null party size and no members when the hiker gave none", () => {
+        daoHolds(missingHike(1, "2030-06-15T05:00:00Z",
+            { hiker_emergency_contact: null, hiker_notes: null, party_size: null, party_members: [] }));
+
+        expect(listEmergencyDetails()).toMatchObject([{
+            hiker: { emergencyContact: null, notes: null },
+            partySize: null,
+            partyMembers: [],
+        }]);
+    });
+
+    it("includes a hike expected back exactly two hours ago", () => {
+        daoHolds(missingHike(1, "2030-06-15T06:00:00Z"));
+
+        expect(listEmergencyDetails()).toMatchObject([{ id: 1, overdueMinutes: 120 }]);
+    });
+
+    it("leaves out overdue hikes expected back less than two hours ago", () => {
+        daoHolds(
+            missingHike(1, "2030-06-15T06:00:01Z"),
+            missingHike(2, "2030-06-15T07:59:59Z"),
+            missingHike(3, "2030-06-15T09:00:00Z", { overdue: false }),
+        );
+
+        expect(listEmergencyDetails()).toStrictEqual([]);
+    });
+
+    it("returns only the missing hikes when some hikes in progress are not missing yet", () => {
+        daoHolds(
+            missingHike(1, "2030-06-15T03:00:00Z"),
+            missingHike(2, "2030-06-15T05:59:59Z"),
+            missingHike(3, "2030-06-15T07:00:00Z"),
+        );
+
+        expect(listEmergencyDetails().map(({ id, overdueMinutes }) => ({ id, overdueMinutes })))
+            .toStrictEqual([{ id: 1, overdueMinutes: 300 }, { id: 2, overdueMinutes: 120 }]);
     });
 });
