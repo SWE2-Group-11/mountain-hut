@@ -7,12 +7,14 @@ import {
     listMissingHikes,
     listOwnHikes,
     listPopularHikes,
-    registerHike
+    registerHike,
+    removePartyMember,
 } from "../controllers/hike-controller";
 import {
     CompleteHikeRequestSchema,
     GetActiveHikesRequestSchema,
     GetHikeAlertsRequestSchema,
+    PartyMemberParamsSchema,
     GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
     RegisterHikeRequestSchema,
@@ -26,7 +28,9 @@ import {
     type HikeIdParamsDTO,
     type HikeResponseDTO,
     type PopularHikeResponseDTO,
-    type RegisterHikeResponseDTO
+    type RegisterHikeResponseDTO,
+    type RegisteredHikeResponseDTO,
+    type PartyMemberParamsDTO
 } from "../models/dto/hike-dto";
 import { requireRole } from "../services/auth-service";
 import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
@@ -107,6 +111,17 @@ router.post(
         const { hikeId } = req.parsedParams as HikeIdParamsDTO;
         const { action } = req.body as CompleteHikeRequestDTO;
         res.json(confirmHikeCompletion(req.user!.id, hikeId, action));
+    }
+);
+
+// Remove a known member of a planned hike
+router.delete(
+    "/:hikeId/party-members/:memberId",
+    requireRole("hiker"),
+    validateParams(PartyMemberParamsSchema),
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
+        const { hikeId, memberId } = req.parsedParams as PartyMemberParamsDTO;
+        res.json(removePartyMember(req.user!.id, hikeId, memberId));
     }
 );
 
