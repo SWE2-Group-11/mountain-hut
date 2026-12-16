@@ -47,7 +47,7 @@ Primary keys in **bold**, `*` = nullable.
 - `assigned_seats` ≥ 1.
 - Party size of a booking = SUM(`assigned_seats`) if it is `confirmed` or `offered`, `is_waiting_for.party_size` if it is `waiting`.
 - A hiker can have at most one booking per slot, counting `waiting` and `offered` bookings too.
-- A hiker can book seats up to 2 hours before the slot start (`date` + `start_time`). Staff can book seats for a hiker until the slot starts. A hiker can join the waiting list before the slot starts if there are insufficient free seats for the party.
+- A hiker can book seats directly up to 2 hours before the slot start (`date` + `start_time`). Staff can book seats for a hiker until the slot starts. Before the slot starts, a hiker can join the waiting list if the party fits within the slot's total capacity and there are too few free seats. This waiting list rule also applies during the final 2 hours.
 - A booking can be changed only up to 48 hours before the slot start.
 - Every booking belongs to exactly one of: a hiker (`booking.hiker_id`) or a temporary hiker (a row in `temporary_hiker`), never both and never none.
 - `booking.status` ∈ {`confirmed`, `waiting`, `offered`}. `offered_at` is UTC (`YYYY-MM-DDTHH:MM:SSZ`).

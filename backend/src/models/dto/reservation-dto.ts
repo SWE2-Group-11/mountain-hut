@@ -204,4 +204,5 @@ export type JoinWaitingListResponseDTO = ReservationWithMenuResponseDTO & {
 
 export type ActiveReservationResponseDTO = ReservationWithMenuResponseDTO & {
     status?: "waiting" | "offered";
+    offerExpiresAt?: string;
 };

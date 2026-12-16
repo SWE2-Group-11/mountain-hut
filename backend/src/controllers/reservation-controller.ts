@@ -26,7 +26,6 @@ import { BOOKING_CUTOFF_HOURS, HUT_TIMEZONE, CHANGE_BOOKING_CUTOFF_HOURS } from 
 import { notifyBookingCreated } from "../notifications/booking-confirmation";
 import { notifyInitialPassword } from "../notifications/initial-password";
 import { generateInitialPassword } from "../services/password-service";
-import { slotStart } from "../services/date-service";
 import { DateTime } from "luxon";
 import type {
     CreateReservationRequestDTO,
@@ -54,7 +53,9 @@ import {
     notifyBookingCancelled,
 } from "../notifications/booking-cancellation";
 import { saveWaitingRequest } from "../dao/waiting-list-dao";
-import { offerWaitingListSeats } from "./waiting-list-controller";
+import { getWaitingListOfferDeadline } from "../domain/waiting-list-rules";
+import { slotStart, toTimestamp } from "../services/date-service";
+import { offerWaitingListSeats } from "../services/waiting-list-service";
 import { notifyWaitingListOffers } from "../notifications/waiting-list-offer";
 
 /**
@@ -116,11 +117,32 @@ export const getReservations = (
 ): ActiveReservationResponseDTO[] => {
     const now = DateTime.now().setZone(HUT_TIMEZONE).toFormat("yyyy-MM-dd HH:mm");
 
-    return getActiveBookingsByHiker(hiker_id, now).map((reservation) => ({
-        ...reservationToResponseDTO(reservation),
-        ...(reservation.status === "confirmed" ? {} : { status: reservation.status }),
-        menu: getSlot(reservation.date, reservation.start_time)?.menu ?? null,
-    }));
+    return getActiveBookingsByHiker(hiker_id, now).map((reservation) => {
+        const response = {
+            ...reservationToResponseDTO(reservation),
+            menu: getSlot(reservation.date, reservation.start_time)?.menu ?? null,
+        };
+
+        if (reservation.status === "offered") {
+            const deadline = getWaitingListOfferDeadline(
+                reservation.date,
+                reservation.start_time,
+                reservation.offered_at,
+            );
+
+            return {
+                ...response,
+                status: reservation.status,
+                offerExpiresAt: toTimestamp(new Date(deadline)),
+            };
+        }
+
+        if (reservation.status === "waiting") {
+            return { ...response, status: reservation.status };
+        }
+
+        return response;
+    });
 };
 
 /**
@@ -544,7 +566,9 @@ export const cancelReservation = (hiker_id: number, reservation_id: number): voi
 export const cancelReservationByWarden = (reservation_id: number): void => {
     const { cancellation, offers } = inTransaction(() => {
         const reservation = getBooking(reservation_id);
-        const email = getBookingCancellation(reservation_id);
+        const email = reservation?.status === "confirmed"
+            ? getBookingCancellation(reservation_id)
+            : null;
 
         if (!deleteBooking(reservation_id)) {
             throw new NotFoundError("The reservation does not exist");
@@ -562,10 +586,10 @@ export const cancelReservationByWarden = (reservation_id: number): void => {
 };
 
 /**
- * Joins the waiting list for a slot that is already fully booked, if the hiker does not have a booking in that slot.
+ * Joins the waiting list when the selected slot has insufficient free seats for the party.
  * @param hiker_id The ID of the authenticated hiker.
  * @param request The request payload containing date, slot, party size and the optional dietary requirements of the party.
- * @throws BadRequestError if the slot does not exist or has already started.
+ * @throws BadRequestError if the slot does not exist, has already started, or cannot hold the party.
  * @throws ConflictError if the hiker already has a booking in that slot or if the requested capacity is available.
  * @returns The created waiting list request with the declared requirements and the status "waiting".
  */
@@ -578,12 +602,19 @@ export const joinWaitingList = (
         throw new BadRequestError("The selected date and time are not available");
     }
     if (Date.now() >= slotStart(slot.date, slot.start_time).toMillis()) {
-    throw new BadRequestError("The selected slot has already started");
+        throw new BadRequestError("The selected slot has already started");
     }
     if (hasBookingInSlot(hiker_id, slot.date, slot.start_time)) {
         throw new ConflictError("You already have a booking for this date and time");
     }
-    if(getBookingAvailability(slot.date, slot.start_time, request.partySize)) {
+    const tables = getTablesAvailability(slot.date, slot.start_time);
+    const capacity = tables.reduce((sum, table) => sum + table.seats, 0);
+
+    if (request.partySize > capacity) {
+        throw new BadRequestError("The party is larger than the capacity of the selected slot");
+    }
+
+    if (assignSeats(tables, request.partySize)) {
         throw new ConflictError("The selected slot still has enough seats for your party");
     }
 

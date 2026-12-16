@@ -37,7 +37,7 @@ flowchart TD
 | `models/entities/` | Shape of DB rows |
 | `models/dto/` | Shape of API payloads |
 | `models/errors/` | `AppError` and subclasses |
-| `services/` | Helpers: entity → DTO mapping, error → response, authentication |
+| `services/` | Shared helpers for mapping, error responses and authentication, plus coordination of waiting list offers and expiry checks |
 | `database/` | DB connection and reset (`database.ts`), SQL file loading (`sql-files.ts`), demo data seed (`seed/`) and schema scripts (`sql/`) |
 | `notifications/` | Outgoing emails and the periodic missing-hiker alert check |
 | `config/` | Configuration from environment variables |

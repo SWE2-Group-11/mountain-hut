@@ -1,6 +1,10 @@
 import { WAITING_LIST_OFFER_TTL_HOURS } from "../config/config";
 import { slotStart } from "../services/date-service";
 
+/**
+ * Returns the earlier of the offer time plus its validity period and the slot start.
+ * @returns The deadline in Unix epoch milliseconds.
+ */
 export const getWaitingListOfferDeadline = (
     date: string,
     start_time: string,
