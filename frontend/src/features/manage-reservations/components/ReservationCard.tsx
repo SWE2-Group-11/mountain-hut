@@ -1,10 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { CalendarDays, Pencil } from 'lucide-react';
+import { CalendarDays, Pencil, Trash2 } from 'lucide-react';
 import type { StaffReservation } from '../../staff-reservation/types/staffReservation.types';
 import type { Reservation } from '../../reservation/types/reservation.types';
 import { bookingReference } from '../../my-bookings/utils/bookingReference';
 import { slotHasStarted } from '../../my-bookings/utils/changeWindow';
 import { ChangeBookingPanel } from '../../my-bookings/components/ChangeBookingPanel';
+import { CancelBookingPanel } from '../../my-bookings/components/CancelBookingPanel';
+import type { CancelOutcome } from '../../my-bookings/hooks/useCancelBooking';
 import { MealMenu } from '../../meal-menu/components/MealMenu';
 import { formatLongDate } from '../../my-bookings/utils/formatLongDate';
 import { BookingSummary, FoodNeedsList } from '../../my-bookings/components/BookingFacts';
@@ -15,20 +17,31 @@ interface ReservationCardProps {
   notifiesHiker: boolean;
   editing: boolean;
   highlighted: boolean;
+  /** Only the warden cancels a reservation */
+  canCancel: boolean;
+  cancelling: boolean;
   onEdit: () => void;
   onClose: () => void;
   onSaved: (updated: Reservation) => void;
+  onCancel: () => void;
+  onCancelClose: () => void;
+  onCancelled: (outcome: CancelOutcome) => void;
 }
 
-// One reservation of the hiker. The staff can change it until its slot starts.
+// One reservation of the hiker. The staff can change it until its slot starts; the warden can cancel it at any time.
 export const ReservationCard: React.FC<ReservationCardProps> = ({
   reservation,
   notifiesHiker,
   editing,
   highlighted,
+  canCancel,
+  cancelling,
   onEdit,
   onClose,
   onSaved,
+  onCancel,
+  onCancelClose,
+  onCancelled,
 }) => {
   const itemRef = useRef<HTMLLIElement>(null);
   const started = slotHasStarted(reservation.date, reservation.slot);
@@ -58,28 +71,40 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
             </span>
           )}
         </div>
-        {!editing && (
-          <button
-            type="button"
-            onClick={onEdit}
-            disabled={started}
-            className="flex items-center gap-2 px-4 py-2 bg-[#234E39] text-white rounded-xl text-sm font-medium hover:bg-[#1C3E2E] transition-colors disabled:opacity-40 disabled:hover:bg-[#234E39] cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Pencil className="w-4 h-4" />
-            Change reservation
-          </button>
+        {!editing && !cancelling && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onEdit}
+              disabled={started}
+              className="flex items-center gap-2 px-4 py-2 bg-[#234E39] text-white rounded-xl text-sm font-medium hover:bg-[#1C3E2E] transition-colors disabled:opacity-40 disabled:hover:bg-[#234E39] cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Pencil className="w-4 h-4" />
+              Change reservation
+            </button>
+            {canCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="flex items-center gap-2 px-4 py-2 bg-white border border-[#B00020] text-[#B00020] rounded-xl text-sm font-medium hover:bg-[#FDF3F4] transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                Cancel reservation
+              </button>
+            )}
+          </div>
         )}
       </div>
 
       <BookingSummary booking={reservation} />
 
       {/* While changing the reservation, the form below lets the staff pick another time */}
-      {!editing && <MealMenu menu={reservation.menu} title={`Menu at ${reservation.slot}`} />}
+      {!editing && !cancelling && <MealMenu menu={reservation.menu} title={`Menu at ${reservation.slot}`} />}
 
       {/* While changing the reservation, the form below shows the food needs (and lets the staff edit them) */}
-      {!editing && <FoodNeedsList requirements={reservation.requirements} />}
+      {!editing && !cancelling && <FoodNeedsList requirements={reservation.requirements} />}
 
-      {!editing && (
+      {!editing && !cancelling && (
         <p className="text-xs text-[#5A6865]">
           {started
             ? 'The slot has started, so this reservation can no longer be changed.'
@@ -90,6 +115,15 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
       )}
 
       {editing && <ChangeBookingPanel staff booking={reservation} onSaved={onSaved} onClose={onClose} />}
+
+      {cancelling && (
+        <CancelBookingPanel
+          booking={reservation}
+          notifiesHiker={notifiesHiker}
+          onDone={onCancelled}
+          onClose={onCancelClose}
+        />
+      )}
     </li>
   );
 };

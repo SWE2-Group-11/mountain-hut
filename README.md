@@ -138,7 +138,7 @@ For contributors: run the system from the source code. To install and use it, se
 
 ### Setup
 
-Requires Node 22 or newer and Docker. From the repository root, create the two secret files from the templates and replace every value (both are gitignored):
+Requires Node 24 or newer (the version in `.nvmrc`, the one CI uses) and Docker. From the repository root, create the two secret files from the templates and replace every value (both are gitignored):
 
 ```bash
 cp .env.example .env                                # session secret

@@ -71,6 +71,8 @@ export function useRegisterHike() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<RegisteredHikeWithParty | null>(null);
   const nextRowId = useRef(1);
+  // What the form had before a popular hike filled it in, to give it back when the hiker undoes the choice
+  const beforePopular = useRef<{ destination: string; route: string; points: PassagePointRow[] } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,9 +99,20 @@ export function useRegisterHike() {
   const newRow = (name = ''): PassagePointRow => ({ id: nextRowId.current++, name });
 
   const selectPopular = (hike: PopularHike) => {
+    // The first choice keeps what was there; another popular hike chosen on top of it keeps the same
+    if (activePopularId === null) beforePopular.current = { destination, route, points };
     setDestinationState(hike.destination);
     setRouteState(hike.route);
     setPoints(hike.passagePoints.map((name) => newRow(name)));
+  };
+
+  // Gives back the destination, route and passage points the form had before the popular hike
+  const undoPopular = () => {
+    const before = beforePopular.current ?? { destination: '', route: '', points: [] };
+    beforePopular.current = null;
+    setDestinationState(before.destination);
+    setRouteState(before.route);
+    setPoints(before.points);
   };
 
   const addPoint = () => setPoints((prev) => [...prev, newRow()]);
@@ -196,6 +209,7 @@ export function useRegisterHike() {
     setExpectedReturnState('');
     setPartySizeState('');
     setMembers([]);
+    beforePopular.current = null;
     setSubmitted(false);
     setRegistered(null);
   };
@@ -231,6 +245,7 @@ export function useRegisterHike() {
     removeMember,
     updateMember,
     selectPopular,
+    undoPopular,
     addPoint,
     removePoint,
     updatePoint,

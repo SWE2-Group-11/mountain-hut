@@ -1,7 +1,7 @@
 # Single image with the whole system: backend, frontend and Mailpit
 
 # Backend build
-FROM node:22-bookworm-slim AS backend-build
+FROM node:24-bookworm-slim AS backend-build
 WORKDIR /app/backend
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
@@ -13,7 +13,7 @@ COPY backend/src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # Frontend build
-FROM node:22-bookworm-slim AS frontend-build
+FROM node:24-bookworm-slim AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -21,7 +21,7 @@ COPY frontend ./
 RUN npm run build
 
 # Final image
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 ENV NODE_ENV=production
 ENV DB_PATH=/app/data/database.sqlite
 ENV SEED_ACCOUNTS_FILE=/run/secrets/seed_accounts

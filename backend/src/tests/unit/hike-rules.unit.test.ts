@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canChangeParty, partyFitsSize } from "../../domain/hike-rules";
+import { canChangeParty, minutesOverdue, partyFitsSize } from "../../domain/hike-rules";
  
 const DEPARTURE = "2030-06-15T09:00:00Z";
 const RETURN = "2030-06-15T15:00:00Z";
@@ -37,5 +37,18 @@ describe("canChangeParty", () => {
         { state: "cancelled", now: "2030-06-15T08:00:00Z", completedAt: "2030-06-15T07:30:00Z" },
     ])("forbids changes when the hike is $state", ({ now, completedAt }) => {
         expect(canChangeParty(hike(completedAt), new Date(now))).toBe(false);
+    });
+});
+ 
+describe("minutesOverdue", () => {
+    it.each([
+        { state: "one hour before the expected return", now: "2030-06-15T14:00:00Z", minutes: 0 },
+        { state: "at the expected return", now: RETURN, minutes: 0 },
+        { state: "59 seconds after the expected return", now: "2030-06-15T15:00:59Z", minutes: 0 },
+        { state: "one minute after the expected return", now: "2030-06-15T15:01:00Z", minutes: 1 },
+        { state: "two hours and 59 seconds after the expected return", now: "2030-06-15T17:00:59Z", minutes: 120 },
+        { state: "one day after the expected return", now: "2030-06-16T15:00:00Z", minutes: 1440 },
+    ])("returns $minutes $state", ({ now, minutes }) => {
+        expect(minutesOverdue(RETURN, new Date(now))).toBe(minutes);
     });
 });
