@@ -197,3 +197,12 @@ export type StaffReservationsQueryDTO = z.infer<typeof StaffReservationsQuerySch
 export type StaffReservationResponseDTO = ReservationWithMenuResponseDTO & {
     hikerId: number | null; // null for temporary hikers
 };
+
+export type JoinWaitingListResponseDTO = ReservationWithMenuResponseDTO & {
+    status: "waiting";
+};
+
+export type ActiveReservationResponseDTO = ReservationWithMenuResponseDTO & {
+    status?: "waiting" | "offered";
+    offerExpiresAt?: string;
+};
