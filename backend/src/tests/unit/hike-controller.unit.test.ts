@@ -12,14 +12,6 @@ import { ConflictError } from "../../models/errors/conflict-error";
 import { ForbiddenError } from "../../models/errors/forbidden-error";
 import { NotFoundError } from "../../models/errors/notfound-error";
 
-
-vi.mock("../../dao/hike-dao", () => ({
-    saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn(), getHikeById: vi.fn(), completeHike: vi.fn(),
-    updateHikePartyMember: vi.fn(), addHikePartyMember: vi.fn(), getActiveHikes: vi.fn(), removeHikePartyMember: vi.fn(),
-}));
-
-
-
 // Isolate persistence; keep real response mapping
 vi.mock("../../dao/hike-dao", () => ({
     saveHike: vi.fn(), getPopularHikes: vi.fn(), getHikesByHiker: vi.fn(), getHikeById: vi.fn(), completeHike: vi.fn(),
