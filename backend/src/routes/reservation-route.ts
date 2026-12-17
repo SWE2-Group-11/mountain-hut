@@ -7,13 +7,17 @@ import {
     getReservations,
     getStaffReservation,
     getStaffReservations,
+    joinWaitingList,
     updateReservation,
     updateStaffReservation,
 } from "../controllers/reservation-controller";
+import { acceptWaitingListOffer } from "../controllers/waiting-list-controller";
 import {
+    ActiveReservationResponseDTO,
     CreateReservationRequestSchema,
     CreateStaffReservationRequestSchema,
     CreateStaffReservationResponseDTO,
+    JoinWaitingListResponseDTO,
     ReservationIdParamsDTO,
     ReservationIdParamsSchema,
     UpdateReservationRequestSchema,
@@ -46,6 +50,14 @@ router.post("/",
         : createStaffReservation(req.body));
 });
 
+// Join the waiting list of a slot that has no room for the party (same body as a hiker booking)
+router.post("/waiting-list",
+    requireRole("hiker"),
+    validateHikerReservation,
+    (req: Request, res: Response<JoinWaitingListResponseDTO>) => {
+    res.status(201).json(joinWaitingList(req.user!.id, req.body));
+});
+
 const validateStaffQuery = validateQuery(StaffReservationsQuerySchema);
 
 // Active reservations: of the logged-in hiker, or of the hiker given in the query for the staff
@@ -53,7 +65,7 @@ router.get("/",
     requireRole("hiker", "employee", "warden"),
     (req: Request, res: Response, next: NextFunction) =>
         req.user!.role === "hiker" ? next() : validateStaffQuery(req, res, next),
-    (req: Request, res: Response<ReservationWithMenuResponseDTO[]>) => {
+    (req: Request, res: Response<ActiveReservationResponseDTO[]>) => {
     res.json(req.user!.role === "hiker"
         ? getReservations(req.user!.id)
         : getStaffReservations((req.parsedQuery as StaffReservationsQueryDTO).hikerId));
@@ -95,6 +107,16 @@ router.delete("/:reservationId",
     } else {
         cancelReservation(req.user!.id, reservationId);
     }
+    res.status(204).end();
+});
+
+// Accept a pending waiting list offer of the hiker: the held seats become a confirmed reservation
+router.post("/:reservationId/acceptance",
+    requireRole("hiker"),
+    validateParams(ReservationIdParamsSchema),
+    (req: Request, res: Response) => {
+    const { reservationId } = req.parsedParams as ReservationIdParamsDTO;
+    acceptWaitingListOffer(req.user!.id, reservationId);
     res.status(204).end();
 });
 
