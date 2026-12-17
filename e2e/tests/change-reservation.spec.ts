@@ -191,8 +191,8 @@ test.describe('Change a reservation', () => {
     ).toContainText('guest without an account');
     await showReservationsOf(page, name);
 
+    await expect(card(page, booking.id).getByText('This guest has no account, so no email is sent.')).toBeVisible();
     const reservationCard = await startChange(page, booking.id);
-    await expect(reservationCard.getByText(/no account, so no email is sent/)).toHaveCount(0);
     await setPartySize(reservationCard, 5);
     await saveChanges(reservationCard);
 
