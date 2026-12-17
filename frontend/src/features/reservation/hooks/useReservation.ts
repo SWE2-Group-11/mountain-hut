@@ -46,7 +46,8 @@ export function useReservation() {
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [reservation, setReservation] = useState<Reservation | null>(null);
 
-  // Load the bookable slots whenever the date changes (or a refresh is requested)
+  // Load the bookable slots whenever the date changes (or a refresh is requested).
+  // Full slots are listed too: the party can join their waiting list.
   useEffect(() => {
     if (!state.selectedDate) return;
     let cancelled = false;
@@ -56,7 +57,7 @@ export function useReservation() {
       setSlotsLoading(true);
       setSlotsError(null);
       try {
-        const data: Slot[] = await apiClient.get(`/slots?date=${date}`);
+        const data: Slot[] = await apiClient.get(`/slots?date=${date}&includeFull=true`);
         if (cancelled) return;
         setSlots(data);
 
@@ -67,20 +68,24 @@ export function useReservation() {
           const checked = data.find((s) => s.start_time === pending.slot);
           if (!checked) {
             setPrefillNotice(`The ${pending.slot} table is no longer available on this day. Please choose another time.`);
+          } else if (checked.available_seats === 0) {
+            setPrefillNotice(
+              `The ${pending.slot} meal is now full. Your party can join its waiting list, or you can choose another time.`
+            );
           } else if (pending.partySize !== null && pending.partySize > checked.available_seats) {
             setPrefillNotice(
-              `Only ${checked.available_seats} ${checked.available_seats === 1 ? 'seat is' : 'seats are'} left at ${pending.slot}, so the party size was lowered.`
+              `Only ${checked.available_seats} ${checked.available_seats === 1 ? 'seat is' : 'seats are'} left at ${pending.slot}. Your party can join the waiting list, or you can choose fewer people.`
             );
           }
         }
 
-        // Drop the selected time if the slot is gone or full, and never keep more people than seats left
+        // Drop the selected time if the slot is gone, and never keep more people than the slot can seat
         setState((prev) => {
           if (!prev.selectedTime) return prev;
           const slot = data.find((s) => s.start_time === prev.selectedTime);
           if (!slot) return { ...prev, selectedTime: null };
-          if (prev.partySize > slot.available_seats) {
-            return { ...prev, partySize: Math.max(1, slot.available_seats) };
+          if (prev.partySize > slot.total_seats) {
+            return { ...prev, partySize: Math.max(1, slot.total_seats) };
           }
           return prev;
         });
@@ -108,6 +113,9 @@ export function useReservation() {
     [slots, state.selectedTime]
   );
   const maxAvailableSeats = selectedSlot?.available_seats ?? 0;
+  // A party bigger than the seats left cannot be booked, but it can join the waiting list of the slot
+  const maxPartySize = selectedSlot?.total_seats ?? 0;
+  const joinsWaitingList = selectedSlot !== null && state.partySize > maxAvailableSeats;
 
   // Any choice made by the person ends the hand-over from the availability page
   const settlePrefill = useCallback(() => {
@@ -128,11 +136,11 @@ export function useReservation() {
     (time: string) => {
       settlePrefill();
       const slot = slots.find((s) => s.start_time === time);
-      const available = slot?.available_seats ?? 0;
+      const total = slot?.total_seats ?? 0;
       setState((prev) => ({
         ...prev,
         selectedTime: time,
-        partySize: available > 0 ? Math.min(prev.partySize, available) : 1,
+        partySize: total > 0 ? Math.min(prev.partySize, total) : 1,
       }));
       setBookingError(null);
     },
@@ -144,11 +152,11 @@ export function useReservation() {
       settlePrefill();
       setState((prev) => ({
         ...prev,
-        partySize: Math.max(1, Math.min(size, maxAvailableSeats || 1)),
+        partySize: Math.max(1, Math.min(size, maxPartySize || 1)),
       }));
       setBookingError(null);
     },
-    [maxAvailableSeats, settlePrefill]
+    [maxPartySize, settlePrefill]
   );
 
   const addRequirement = useCallback(() => {
@@ -179,7 +187,7 @@ export function useReservation() {
     state.selectedDate &&
     state.selectedTime &&
     state.partySize > 0 &&
-    state.partySize <= maxAvailableSeats &&
+    state.partySize <= maxPartySize &&
     !isSubmitting
   );
 
@@ -198,7 +206,8 @@ export function useReservation() {
     setBookingError(null);
     try {
       const requirements = toRequirements(requirementRows);
-      const created: Reservation = await apiClient.post('/reservations', {
+      // Not enough seats for the party: the request goes to the waiting list of the slot
+      const created: Reservation = await apiClient.post(joinsWaitingList ? '/reservations/waiting-list' : '/reservations', {
         date: formatLocalDate(state.selectedDate),
         slot: state.selectedTime,
         partySize: state.partySize,
@@ -237,6 +246,8 @@ export function useReservation() {
     slotsLoading,
     slotsError,
     maxAvailableSeats,
+    maxPartySize,
+    joinsWaitingList,
     isFormValid,
     isSubmitting,
     bookingError,
