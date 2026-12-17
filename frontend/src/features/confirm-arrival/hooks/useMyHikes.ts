@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { RegisteredHike } from '../../register-hike/types/hike.types';
+import type { RegisteredHike, RegisteredHikeWithParty } from '../../register-hike/types/hike.types';
 import { fetchMyHikes } from '../api/myHikesApi';
 import type { MyHike } from '../types/myHikes.types';
 
@@ -52,5 +52,11 @@ export function useMyHikes() {
     );
   }, []);
 
-  return { hikes, loading, error, notice, reload, refreshWithNotice, replaceConfirmed };
+  // The party of a hike was changed: the answer holds the hike with its party as they are now
+  const replaceParty = useCallback((updated: RegisteredHikeWithParty) => {
+    setNotice(null);
+    setHikes((prev) => prev.map((h) => (h.id === updated.id ? { ...h, ...updated, status: h.status } : h)));
+  }, []);
+
+  return { hikes, loading, error, notice, reload, refreshWithNotice, replaceConfirmed, replaceParty };
 }
