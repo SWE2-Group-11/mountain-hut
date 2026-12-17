@@ -174,7 +174,47 @@ Base URL: `http://localhost:3000/api/v1`
   - `400 Bad Request`: missing or invalid request fields (including missing or empty `details` in a requirement, or a missing/invalid `hiker` in a staff request), slot that does not exist (hiker), slot that starts in less than 2 hours (hiker), or slot that has already started (staff)
   - `401 Unauthorized`: user is not authenticated
   - `404 Not Found`: (staff) the slot or the `existing` hiker does not exist
-  - `409 Conflict`: the hiker already has a booking in the same slot (date and time), the requested capacity is no longer available, or (staff, `registered` mode) an account with the given email already exists
+  - `409 Conflict`: the hiker already has a booking in the same slot (date and time), the requested capacity is no longer available (a hiker can then join the waiting list with `POST /reservations/waiting-list`), or (staff, `registered` mode) an account with the given email already exists
+  - `500 Internal Server Error`: unexpected server error
+
+### POST /reservations/waiting-list - Join the waiting list of a full slot
+
+- **Description:** puts the hiker on the waiting list of a slot that has no room for the party, with the party size and the optional dietary requirements. Joining is allowed until the slot starts
+  - when seats free up before the slot starts, they are offered to the waiting request with the largest party that fits (the earliest request among equal sizes); several offers can be pending at once
+  - the hiker is notified by email and has 6 hours, but not later than the slot start, to accept the offer with `POST /reservations/:reservationId/acceptance`; while the offer is pending, its seats are held. An offer not accepted in time is removed and the seats are offered to the next request
+  - when the slot starts, all its waiting requests and pending offers are removed, without notification
+  - waiting requests and offers are listed by `GET /reservations`, and withdrawn or declined with `DELETE /reservations/:reservationId`
+- **Authentication:** required
+- **Permissions:** hiker
+- **Request body:** the same as `POST /reservations` for a hiker:
+  - `date`: required, formatted `YYYY-MM-DD`
+  - `slot`: required, start time of the slot, formatted `HH:mm`
+  - `partySize`: required positive integer
+  - `requirements`: optional list of objects, each describing the dietary requirements of a subset of the party; if omitted, no dietary requirements are declared
+    - `hasAllergies`: required boolean
+    - `details`: required string with at least one non-space character
+- **Responses:**
+  - `201 Created` returns the waiting request: `id`, `date`, `slot`, `partySize`, `seatings` (always `[]`), `requirements`, `menu` (original Markdown of the slot, or `null` if no menu has been set) and `status: "waiting"`
+  - `400 Bad Request`: missing or invalid request fields, slot that does not exist or has already started, or party larger than the total capacity of the slot
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user is not a hiker, or must change their password
+  - `409 Conflict`: the hiker already has a reservation, waiting request or offer in the same slot, or the slot still has enough seats for the party (book it with `POST /reservations`)
+  - `500 Internal Server Error`: unexpected server error
+
+### POST /reservations/:reservationId/acceptance - Accept a waiting list offer
+
+- **Description:** accepts a pending waiting list offer of the hiker: the held seats become a confirmed reservation and the booking confirmation email is sent. The offer must be accepted before its `offerExpiresAt` (see `GET /reservations`)
+- **Authentication:** required
+- **Permissions:** hiker
+- **Path parameters:**
+  - `reservationId`: required positive integer, reservation identifier
+- **Responses:**
+  - `204 No Content`: offer accepted; no response body
+  - `400 Bad Request`: invalid `reservationId`
+  - `401 Unauthorized`: user is not authenticated
+  - `403 Forbidden`: user is not a hiker, must change their password, or the reservation belongs to another user
+  - `404 Not Found`: the reservation does not exist (an expired offer is removed)
+  - `409 Conflict`: the reservation is not a pending offer, or the offer has expired
   - `500 Internal Server Error`: unexpected server error
 
 ### PATCH /reservations/:reservationId - Update a reservation
@@ -219,6 +259,7 @@ Base URL: `http://localhost:3000/api/v1`
   - `hikerId`: required positive integer, account id of a registered hiker. Any other parameter is rejected
 - **Responses:**
   - `200 OK` returns the reservations ordered by slot date and time, or `[]` if none match. Each reservation includes `id`, `date`, `slot`, `partySize`, `seatings`, `requirements`, and `menu`. The `menu` field contains the original Markdown for the booked slot, or `null` if no menu has been set.
+    - Waiting list requests include `status: "waiting"` and have an empty `seatings` array. Pending offers include `status: "offered"` and `offerExpiresAt`, a UTC timestamp (e.g. `"2026-12-20T15:30:00Z"`), the earlier of 6 hours after the offer and the slot start. Confirmed reservations omit both fields. An offer not accepted in time is no longer returned.
   - `400 Bad Request`: (staff) missing or invalid `hikerId`, or an unknown parameter
   - `401 Unauthorized`: user is not authenticated
   - `403 Forbidden`: user does not have the required permissions, or must change their password
@@ -242,9 +283,10 @@ Base URL: `http://localhost:3000/api/v1`
 
 ### DELETE /reservations/:reservationId - Cancel a reservation
 
-- **Description:** cancels a reservation, releasing its seats so they can be booked by other guests; there are no time constraints, a reservation can be cancelled at any time
+- **Description:** cancels a reservation, withdraws a waiting list request or declines a pending offer. This endpoint has no cancellation deadline.
+  - When a cancellation or decline releases seats before the slot starts, the system offers them to eligible parties on the waiting list.
   - a hiker can cancel only their own reservations
-  - the warden can cancel any reservation; if it belongs to a registered hiker, the hiker is notified by email
+  - The warden can cancel any reservation. The system sends the standard cancellation email when the warden cancels a confirmed reservation belonging to a registered hiker.
 - **Authentication:** required
 - **Permissions:** hiker, warden
 - **Path parameters:**
