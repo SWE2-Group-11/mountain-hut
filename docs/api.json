@@ -920,7 +920,7 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict",
-            "description": "The hiker already has a booking in the same slot, the requested capacity is no longer available, or (staff, `registered` mode) an account with the given email already exists."
+            "description": "The hiker already has a booking in the same slot, the requested capacity is no longer available (a hiker can then join the waiting list with `POST /reservations/waiting-list`), or (staff, `registered` mode) an account with the given email already exists."
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError",
@@ -934,7 +934,7 @@
         ],
         "summary": "Get the active reservations of a hiker",
         "operationId": "getReservations",
-        "description": "Returns the active reservations (slot not started yet) of a registered hiker, ordered by slot date and time. A hiker gets their own reservations and the query string is ignored. Staff get the reservations of the hiker given in `hikerId`; a temporary hiker has no account, so its reservation is read with `GET /reservations/{reservationId}`. **Permissions:** hiker, employee, warden.",
+        "description": "Returns the active reservations (slot not started yet) of a registered hiker, ordered by slot date and time, including waiting list requests and pending offers. A hiker gets their own reservations and the query string is ignored. Staff get the reservations of the hiker given in `hikerId`; a temporary hiker has no account, so its reservation is read with `GET /reservations/{reservationId}`. **Permissions:** hiker, employee, warden.",
         "security": [
           {
             "sessionCookie": []
@@ -954,13 +954,13 @@
         ],
         "responses": {
           "200": {
-            "description": "Reservations, or `[]` if none match.",
+            "description": "Reservations, or `[]` if none match. An offer not accepted in time is no longer returned.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ReservationWithMenu"
+                    "$ref": "#/components/schemas/ActiveReservation"
                   }
                 }
               }
@@ -981,6 +981,64 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Staff only: the hiker does not exist."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/reservations/waiting-list": {
+      "post": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Join the waiting list of a full slot",
+        "operationId": "joinWaitingList",
+        "description": "Puts the hiker on the waiting list of a slot that has no room for the party, with the party size and the optional dietary requirements. Joining is allowed until the slot starts.\n\n- When seats free up before the slot starts (a cancellation, a change that frees seats, or an expired offer), they are offered to the waiting request with the largest party that fits (the earliest request among equal sizes); several offers can be pending at once.\n- The hiker is notified by email and has 6 hours, but not later than the slot start, to accept the offer with `POST /reservations/{reservationId}/acceptance`; while the offer is pending, its seats are held. An offer not accepted in time is removed and the seats are offered to the next request.\n- When the slot starts, all its waiting requests and pending offers are removed, without notification.\n- Waiting requests and offers are listed by `GET /reservations`, and withdrawn or declined with `DELETE /reservations/{reservationId}`.\n\n**Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HikerReservationRequest"
+              }
+            }
+          },
+          "description": "The same body as `POST /reservations` for a hiker."
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the waiting request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON or missing or invalid request fields, slot that does not exist or has already started, or party larger than the total capacity of the slot."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hiker already has a reservation, waiting request or offer in the same slot, or the slot still has enough seats for the party (book it with `POST /reservations`)."
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError",
@@ -1046,7 +1104,7 @@
         ],
         "summary": "Update a reservation",
         "operationId": "updateReservation",
-        "description": "Updates a reservation. When the slot or the party size changes, the seats are released and assigned again. A hiker can change only their own reservations, up to 48 hours before the original slot, to a slot starting at least 2 hours from now. Staff (employee, warden) can change any reservation until the original slot starts, to a slot that has not started yet, and can also choose the tables with `seatings`; if it belongs to a registered hiker, the hiker is notified by email. **Permissions:** hiker, employee, warden.",
+        "description": "Updates a reservation. When the slot or the party size changes, the seats are released and assigned again; seats freed in the original slot are offered to its waiting list (see `POST /reservations/waiting-list`). A hiker can change only their own reservations, up to 48 hours before the original slot, to a slot starting at least 2 hours from now. Staff (employee, warden) can change any reservation until the original slot starts, to a slot that has not started yet, and can also choose the tables with `seatings`; if it belongs to a registered hiker, the hiker is notified by email. **Permissions:** hiker, employee, warden.",
         "security": [
           {
             "sessionCookie": []
@@ -1105,7 +1163,7 @@
         ],
         "summary": "Cancel a reservation",
         "operationId": "cancelReservation",
-        "description": "Cancels a reservation, releasing its seats so they can be booked by other guests; there are no time constraints. A hiker can cancel only their own reservations. The warden can cancel any reservation; if it belongs to a registered hiker, the hiker is notified by email. **Permissions:** hiker, warden.",
+        "description": "Cancels a reservation, withdraws a waiting list request or declines a pending offer; there are no time constraints. When a cancellation or decline releases seats before the slot starts, they are offered to the waiting list (see `POST /reservations/waiting-list`). A hiker can cancel only their own reservations. The warden can cancel any reservation; when it is a confirmed reservation of a registered hiker, the hiker is notified by email. **Permissions:** hiker, warden.",
         "security": [
           {
             "sessionCookie": []
@@ -1134,6 +1192,55 @@
           "409": {
             "$ref": "#/components/responses/Conflict",
             "description": "Hiker only: the reservation could not be cancelled."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/reservations/{reservationId}/acceptance": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ReservationId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Accept a waiting list offer",
+        "operationId": "acceptWaitingListOffer",
+        "description": "Accepts a pending waiting list offer of the hiker: the held seats become a confirmed reservation and the booking confirmation email is sent. The offer must be accepted before its `offerExpiresAt` (see `GET /reservations`). **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Offer accepted; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `reservationId`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role or must change their password, or the reservation belongs to another user."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The reservation does not exist (an expired offer is removed)."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The reservation is not a pending offer, or the offer has expired."
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError",
@@ -2435,6 +2542,56 @@
                   "null"
                 ],
                 "description": "Account id of the hiker; `null` for a temporary hiker."
+              }
+            }
+          }
+        ]
+      },
+      "ActiveReservation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReservationWithMenu"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "offered"
+                ],
+                "description": "`waiting` for a waiting list request (`seatings` is empty), `offered` for a pending offer (`seatings` are the held seats); omitted for a confirmed reservation."
+              },
+              "offerExpiresAt": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ],
+                "description": "Present only for a pending offer (`status: \"offered\"`): deadline to accept it, the earlier of 6 hours after the offer and the slot start."
+              }
+            }
+          }
+        ]
+      },
+      "WaitingListRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReservationWithMenu"
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "seatings": {
+                "maxItems": 0,
+                "description": "Always empty: no seats are held while waiting."
+              },
+              "status": {
+                "const": "waiting"
               }
             }
           }
