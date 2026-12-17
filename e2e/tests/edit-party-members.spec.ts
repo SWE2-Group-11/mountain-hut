@@ -5,10 +5,10 @@ import { API, dayFromToday, expect, loginAs, test, type Hiker } from './helpers'
 // The details of the people of a party can be given partially, and changed until the hike starts.
 // The hiker does it from My hikes: they add a person, edit one, or remove one (the declared size stays).
 //
-// These tests work on today + 410. Hikes belong to a hiker registered for the test, so the tests
+// These tests work on today + 411. Hikes belong to a hiker registered for the test, so the tests
 // of this spec can use the same day and times.
 
-const DAY = dayFromToday(410);
+const DAY = dayFromToday(411);
 
 type Member = { id: number; fullName: string; mobileNumber: string | null };
 type Hike = { id: number; partySize: number | null; partyMembers: Member[] };
