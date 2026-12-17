@@ -27,9 +27,11 @@ import { test as base, expect, type APIRequestContext, type Locator, type Page }
 //  +370 confirm-arrival
 //  +380 change-reservation
 //  +390 cancel-reservation
+//  +392 join-waiting-list
 //  +400 define-slot-capacity: the furthest day, so its slot is first among the previous setups
 //  +401 define-menu: the furthest day with a menu, so it is first among the previous menus
 //  +410 receive-updates
+//  +411 edit-party-members
 //
 // identify-overdue-hikers uses no day: it writes a missing hike in the backend's database (helpers/backend-db.ts).
 // Until it confirms that hike, every staff page also shows the alert pop-up (role "alert", top right), then for
