@@ -1,0 +1,3518 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mountain Hut API",
+    "version": "1.0.0",
+    "license": {
+      "name": "EUPL-1.2",
+      "identifier": "EUPL-1.2"
+    },
+    "description": "REST API of the Mountain Hut backend.\n\n- **Authentication:** session cookie (`connect.sid`) opened by `POST /session`. Operations with `security: []` are public.\n- **Permissions:** the roles allowed are listed in each operation description. A logged-in account whose role is not allowed gets `403` (\"Not allowed for this role\").\n- **Password change required:** while the session account has `must_change_password: true`, every route that requires authentication answers `403` (\"Password change required\"), except `GET /session/current` and `PUT /accounts/current/password`; public routes stay available. On a route restricted to other roles, the role check comes first, so such an account gets `403` (\"Not allowed for this role\") there.\n- **Errors:** every error response has an `Error` body. A malformed JSON body gives `400` (\"Malformed JSON body\"); an unknown route gives `404` (\"Route not found\").\n- **Times:** slot dates and times are in the hut timezone (Europe/Rome); hike timestamps are UTC."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000/api/v1",
+      "description": "Local development server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Session",
+      "description": "Login, current session and logout."
+    },
+    {
+      "name": "Accounts",
+      "description": "Registration, hiker search and passwords."
+    },
+    {
+      "name": "Slots",
+      "description": "Meal slots, tables, availability and menus."
+    },
+    {
+      "name": "Reservations",
+      "description": "Table bookings."
+    },
+    {
+      "name": "Hikes",
+      "description": "Hike registration and monitoring."
+    }
+  ],
+  "paths": {
+    "/session": {
+      "post": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Log in",
+        "operationId": "login",
+        "description": "Logs in with email and password and opens a session; the session cookie (`connect.sid`) must be sent with every request that requires authentication. **Authentication:** not required.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Logged in; returns the account. `must_change_password: true` means the password must be changed before using any other authenticated route.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid `email`, or empty `password`."
+          },
+          "401": {
+            "description": "Incorrect email or password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": 401,
+                  "name": "UnauthorizedError",
+                  "message": "Incorrect email or password"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/session/current": {
+      "get": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Get the current session",
+        "operationId": "getCurrentSession",
+        "description": "Returns the account of the logged-in session. **Authentication:** required; allowed even while `must_change_password` is `true`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns the logged-in account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Log out",
+        "operationId": "logout",
+        "description": "Closes the current session. **Authentication:** not required; succeeds also without a session.",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Logged out; no response body."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/accounts": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Register a hiker account",
+        "operationId": "registerHiker",
+        "description": "Registers a new account; every registered account is a hiker account. The user is not logged in by the registration. **Authentication:** not required.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Account"
+                    }
+                  ],
+                  "description": "`role` is always `\"hiker\"`, `must_change_password` always `false`."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid request fields, a password shorter than 8 or longer than 128 characters, or `notes`/`emergency_contact` longer than 200 characters."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "An account (hiker or staff) with the same email already exists."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Search hiker profiles",
+        "operationId": "searchHikers",
+        "description": "Searches hiker profiles: registered hikers and temporary hikers (hikers without an account, created by a staff booking). Staff accounts are never returned. A temporary hiker is returned only while its booking is active (slot not started yet). At least one query parameter is required; several are combined with AND; any other parameter is rejected. Results are ordered by full name (ties by account, then booking), at most 50. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Partial, case-insensitive match on the full name; surrounding spaces are removed. A value of only spaces answers `400`.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "phone",
+            "in": "query",
+            "required": false,
+            "description": "Partial match on the mobile number; spaces are ignored. A value of only spaces answers `400`.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "required": false,
+            "description": "Exact, case-insensitive match; temporary hikers have no email, so they never match.",
+            "schema": {
+              "type": "string",
+              "format": "email"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching hikers, or `[]` if none match.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StaffHiker"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "No search parameter, an empty parameter, an invalid `email`, or an unknown parameter."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/accounts/current/password": {
+      "put": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Change the password",
+        "operationId": "changePassword",
+        "description": "Changes the password of the logged-in account. Clears `must_change_password` (also in the current session) and invalidates any pending reset link. **Authentication:** required; allowed even while `must_change_password` is `true`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed; returns the account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Account"
+                    }
+                  ],
+                  "description": "`must_change_password` is `false`."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, or missing or invalid request fields (including `new_password` equal to `current_password`)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated, or `current_password` is wrong."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The account no longer exists."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/accounts/password-reset": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Request a password reset email",
+        "operationId": "requestPasswordReset",
+        "description": "If a hiker account has this email, sends it a link to `<CLIENT_ORIGIN>/reset-password?token=<token>`. The link expires after 24 hours, works only once and replaces any earlier link. A new email is sent at most every 5 minutes per account. Staff accounts never receive the email. **Authentication:** not required.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Always, whether or not the email is registered or the email was sent, so the endpoint does not reveal which addresses have an account; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, or missing or invalid `email`."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/accounts/password-reset/confirm": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Set a new password with a reset link",
+        "operationId": "confirmPasswordReset",
+        "description": "Sets a new password with the token of a reset email and clears `must_change_password`. Sessions already open are not logged out. **Authentication:** not required.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid request fields, or the token is unknown, already used, replaced by a newer link or expired."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots": {
+      "get": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Get the bookable slots of a date",
+        "operationId": "getSlots",
+        "description": "Returns the slots of the selected date that can still be booked, with their availability. A slot is bookable if it starts in 2 hours or more, has tables and, unless `includeFull` is `true`, has at least one free seat. **Authentication:** not required.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DateQuery"
+          },
+          {
+            "name": "includeFull",
+            "in": "query",
+            "required": false,
+            "description": "`true` also lists the full slots (`available_seats` is `0`), whose waiting list can be joined with `POST /reservations/waiting-list`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bookable slots of the day ordered by start time, or `[]` if none are bookable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Slot"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Missing or invalid `date`, or `includeFull` other than `true` or `false`."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Create a slot",
+        "operationId": "createSlot",
+        "description": "Creates a slot for a date and time interval, with the tables and seats available in it, given in `tables` or copied from an existing slot with `copyFrom`. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSlotRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the created slot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotConfiguration"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing fields, invalid values (including `endTime` not after `startTime` or duplicate `tableNumber`), both or neither of `tables` and `copyFrom`, or the slot referenced by `copyFrom` has no tables."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The slot referenced by `copyFrom` does not exist."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The slot overlaps an existing slot on the same date (slots that only touch, such as 12:00-13:00 and 13:00-14:00, do not overlap)."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots/availability": {
+      "get": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Check availability for a party",
+        "operationId": "getAvailability",
+        "description": "Checks whether a party can be seated in the selected slot and proposes a table arrangement. **Authentication:** not required.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DateQuery"
+          },
+          {
+            "name": "slot",
+            "in": "query",
+            "required": true,
+            "description": "Start time of the slot.",
+            "schema": {
+              "$ref": "#/components/schemas/Time"
+            }
+          },
+          {
+            "name": "partySize",
+            "in": "query",
+            "required": true,
+            "description": "Positive safe integer in decimal digits, without leading zeros.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns the proposed arrangement (empty when booking has closed or the party cannot be seated) and the slot menu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Availability"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "A missing or invalid query parameter."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The requested slot does not exist."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots/configurations": {
+      "get": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Get saved slot configurations",
+        "operationId": "getSlotConfigurations",
+        "description": "Returns the table configurations of existing slots, to reuse through `copyFrom` when creating a slot. Ordered by most recent date first, latest start time first within the same date. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/From"
+          },
+          {
+            "$ref": "#/components/parameters/To"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configurations, or `[]` if none exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SlotConfiguration"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `from`, `to` or `limit`, or `from` after `to`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots/copy-week": {
+      "post": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Repeat a weekly schedule",
+        "operationId": "copyWeek",
+        "description": "Copies the slots, tables and seats of a week into one or more later weeks, so that recurring slots do not have to be configured one by one; bookings are never copied. A target week without reservations has its existing schedule completely replaced; if any target week has reservations, nothing is copied. All the target weeks are copied together, or none is. The copied slots can later be adjusted individually. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyWeekRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Weeks copied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyWeekResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid fields (dates that are not Mondays, duplicate target weeks, source week among the targets, more than 52 targets), or a target week that has already started or is in the past."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The source week has no slots to copy."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "A target week already has reservations, so its schedule cannot be replaced; nothing was copied."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots/menu": {
+      "put": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Define the menu of a slot",
+        "operationId": "defineMenu",
+        "description": "Sets the menu of an existing slot, replacing the previous one, or removes it. A menu returned by `GET /slots/menus` can be reused and edited before being sent. The menu can be set, changed or removed only before the slot starts (hut timezone); after that it stays as it was. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefineMenuRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns the updated slot menu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotMenu"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid `date` or `startTime`, missing `menu`, blank `menu` or `menu` longer than 5000 characters, or the slot has already started."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The slot does not exist."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots/menus": {
+      "get": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Get reusable menus",
+        "operationId": "getReusableMenus",
+        "description": "Returns the distinct menus already defined for existing slots, to reuse as editable drafts for another slot. Most recently used menus first (by the latest slot date and start time using that menu); identical menus are returned once. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/From"
+          },
+          {
+            "$ref": "#/components/parameters/To"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Menus, or `[]` if none exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Menu in Markdown."
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `from`, `to` or `limit`, or `from` after `to`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/slots/occupancy": {
+      "get": {
+        "tags": [
+          "Slots"
+        ],
+        "summary": "Monitor the occupancy of the slots of a day",
+        "operationId": "getSlotOccupancy",
+        "description": "Returns every slot of the selected date with its booked and remaining seats, including slots that are full or no longer bookable. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DateQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Slots of the day ordered by start time, or `[]` if there are none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SlotOccupancy"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Missing or invalid `date`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/reservations": {
+      "post": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Create a reservation",
+        "operationId": "createReservation",
+        "description": "Books a table, optionally declaring the dietary requirements of the party. A hiker books for themself, up to 2 hours before the slot starts, and receives a confirmation email. An employee or the warden books on behalf of the hiker described in `hiker`, until the slot starts, and no confirmation email is sent; in `registered` mode the initial password is emailed to the new hiker after the booking is saved, in the background: if the email fails, the booking and the account stay valid and the password is still returned in the response. **Permissions:** hiker, employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HikerReservationRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StaffReservationRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "`HikerReservationRequest` for a hiker, `StaffReservationRequest` for an employee or the warden (selected by the role of the session)."
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the booking with its tables and declared requirements; for a hiker with the slot `menu`, for staff with `hikerId` and, in `registered` mode, `initialPassword`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ReservationWithMenu"
+                        }
+                      ],
+                      "description": "Hiker request."
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/StaffCreatedReservation"
+                        }
+                      ],
+                      "description": "Staff request."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid request fields (including missing or empty `details` in a requirement, or a missing/invalid `hiker` in a staff request); for a hiker, a slot that does not exist or starts in less than 2 hours; for staff, a slot that has already started."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user must change their password."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "Staff only: the slot or the `existing` hiker does not exist."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hiker already has a booking in the same slot, the requested capacity is no longer available (a hiker can then join the waiting list with `POST /reservations/waiting-list`), or (staff, `registered` mode) an account with the given email already exists."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Get the active reservations of a hiker",
+        "operationId": "getReservations",
+        "description": "Returns the active reservations (slot not started yet) of a registered hiker, ordered by slot date and time, including waiting list requests and pending offers. A hiker gets their own reservations and the query string is ignored. Staff get the reservations of the hiker given in `hikerId`; a temporary hiker has no account, so its reservation is read with `GET /reservations/{reservationId}`. **Permissions:** hiker, employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "hikerId",
+            "in": "query",
+            "required": false,
+            "description": "Required for employee and warden, ignored for hikers: account id of a registered hiker (the `id` returned by `GET /accounts`). For staff any other parameter is rejected.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservations, or `[]` if none match. An offer not accepted in time is no longer returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ActiveReservation"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Staff only: missing or invalid `hikerId`, or an unknown parameter."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user must change their password."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "Staff only: the hiker does not exist."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/reservations/waiting-list": {
+      "post": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Join the waiting list of a full slot",
+        "operationId": "joinWaitingList",
+        "description": "Puts the hiker on the waiting list of a slot that has no room for the party, with the party size and the optional dietary requirements. Joining is allowed until the slot starts.\n\n- When seats free up before the slot starts (a cancellation, a change that frees seats, or an expired offer), they are offered to the waiting request with the largest party that fits (the earliest request among equal sizes); several offers can be pending at once.\n- The hiker is notified by email and has 6 hours, but not later than the slot start, to accept the offer with `POST /reservations/{reservationId}/acceptance`; while the offer is pending, its seats are held. An offer not accepted in time is removed and the seats are offered to the next request.\n- When the slot starts, all its waiting requests and pending offers are removed, without notification.\n- Waiting requests and offers are listed by `GET /reservations`, and withdrawn or declined with `DELETE /reservations/{reservationId}`.\n\n**Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HikerReservationRequest"
+              }
+            }
+          },
+          "description": "The same body as `POST /reservations` for a hiker."
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the waiting request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingListRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON or missing or invalid request fields, slot that does not exist or has already started, or party larger than the total capacity of the slot."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hiker already has a reservation, waiting request or offer in the same slot, or the slot still has enough seats for the party (book it with `POST /reservations`)."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/reservations/{reservationId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ReservationId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Get a reservation",
+        "operationId": "getReservation",
+        "description": "Returns any reservation, of a registered or a temporary hiker (for a temporary hiker, `reservationId` is the `bookingId` returned by `GET /accounts`), whether or not its slot has started; used by the staff before changing or cancelling it. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns the reservation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffReservation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `reservationId`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The reservation does not exist."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Update a reservation",
+        "operationId": "updateReservation",
+        "description": "Updates a reservation. When the slot or the party size changes, the seats are released and assigned again; seats freed in the original slot are offered to its waiting list (see `POST /reservations/waiting-list`). A hiker can change only their own reservations, up to 48 hours before the original slot, to a slot starting at least 2 hours from now. Staff (employee, warden) can change any reservation until the original slot starts, to a slot that has not started yet, and can also choose the tables with `seatings`; if it belongs to a registered hiker, the hiker is notified by email. **Permissions:** hiker, employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReservationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns the updated reservation; `menu` is the menu of the slot after the update.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationWithMenu"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `reservationId`, malformed JSON, empty body or invalid fields; for a hiker, change attempted less than 48 hours before the original slot, or requested slot starting in less than 2 hours; for staff, original or requested slot already started, or `seatings` not matching the party size, with a table not in the slot, or using more tables than needed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user must change their password, or, for a hiker, the reservation belongs to another user."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The reservation or the requested slot does not exist."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The reservation is a waiting list request or a pending offer (only confirmed reservations can be changed), the hiker already has a reservation in the requested slot, insufficient availability, or (staff) a chosen table without enough free seats."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Cancel a reservation",
+        "operationId": "cancelReservation",
+        "description": "Cancels a reservation, withdraws a waiting list request or declines a pending offer; there are no time constraints. When a cancellation or decline releases seats before the slot starts, they are offered to the waiting list (see `POST /reservations/waiting-list`). A hiker can cancel only their own reservations. The warden can cancel any reservation; when it is a confirmed reservation of a registered hiker, the hiker is notified by email. **Permissions:** hiker, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reservation cancelled; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `reservationId`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user is neither a hiker nor the warden (employees included), must change their password, or, for a hiker, the reservation belongs to another user."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The reservation does not exist."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "Hiker only: the reservation could not be cancelled."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/reservations/{reservationId}/acceptance": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ReservationId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Accept a waiting list offer",
+        "operationId": "acceptWaitingListOffer",
+        "description": "Accepts a pending waiting list offer of the hiker: the held seats become a confirmed reservation and the booking confirmation email is sent. The offer must be accepted before its `offerExpiresAt` (see `GET /reservations`). **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Offer accepted; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `reservationId`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role or must change their password, or the reservation belongs to another user."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The reservation does not exist (an expired offer is removed)."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The reservation is not a pending offer, or the offer has expired."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes": {
+      "get": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Get the authenticated hiker's hikes",
+        "operationId": "getOwnHikes",
+        "description": "Returns all the hikes registered by the authenticated hiker, in any state, so the hiker can choose which one to confirm. The state is computed at request time from the hike times. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hikes, most recent planned departure first, or `[]` if none exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Hike"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Register a hike",
+        "operationId": "registerHike",
+        "description": "Registers a planned hike for the authenticated hiker before departure, optionally with the size of the party and the details of the known party members. Known party members can later be added, changed or removed under `/hikes/{hikeId}/party-members` until the hike starts. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterHikeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the registered hike; `completedAt` is `null`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HikeWithParty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, missing or invalid fields, the planned departure time has already been reached, or more party members than `partySize - 1`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hiker has a hike in progress (departed and not confirmed yet, overdue included), or the new hike overlaps another hike of the hiker planned for the future (cancelled hikes are ignored)."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/popular": {
+      "get": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Get predefined hikes",
+        "operationId": "getPopularHikes",
+        "description": "Returns predefined hikes that can be reused when registering a hike, ordered by destination, then by `id`. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of hikes to return; if omitted, all predefined hikes are returned.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Predefined hikes, or `[]` if none exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PopularHike"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `limit`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/active": {
+      "get": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "View the active hikes",
+        "operationId": "getActiveHikes",
+        "description": "Returns the hikes in progress of all hikers (departed and not completed yet), so staff can monitor their expected return times. Overdue hikes are included and flagged. Ordered by `expectedReturnAt`, earliest first. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "missing",
+            "in": "query",
+            "required": false,
+            "description": "If `true`, returns only the hikes still in progress at least 2 hours after their expected return (missing hikers).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active hikes, or `[]` if none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ActiveHike"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `missing` (not `true` or `false`)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/alerts": {
+      "get": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "View the missing hiker alerts",
+        "operationId": "getHikeAlerts",
+        "description": "Returns the alerts staff are shown as pop-ups: one `overdue` alert per hour from 2 to 6 hours after a hike's expected return, and one `returned` alert when a hiker whose overdue alert was already emailed confirms the return. Overdue alerts of completed hikes are not returned. The client polls with the id of the last alert it received. Ordered by `id`. **Permissions:** employee, warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "afterId",
+            "in": "query",
+            "required": false,
+            "description": "Returns only the alerts with a greater id; with `0`, returns only the latest alert of each hike.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alerts, or `[]` if none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HikeAlert"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `afterId`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role, or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/emergency-details": {
+      "get": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Access the emergency details of the missing hikes",
+        "operationId": "getEmergencyDetails",
+        "description": "Returns the route, party and emergency information of the missing hikes (still in progress at least 2 hours after their expected return), so the warden can pass it to rescue services. A hike leaves the list as soon as its hiker confirms the return. Ordered by `expectedReturnAt`, earliest first. **Permissions:** warden.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Missing hikes, or `[]` if none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmergencyDetails"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user is not the warden (employees included) or must change their password."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/{hikeId}/completion": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/HikeId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Cancel a hike or confirm a safe return",
+        "operationId": "completeHike",
+        "description": "Applies the authenticated hiker's requested action to their hike. The server checks its current state and records the completion time together in one transaction. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteHikeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns the updated hike; it is cancelled if `completedAt` is before `plannedDepartureAt`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HikeSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `hikeId`, malformed JSON, or missing or invalid `action`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role or must change their password, or the hike belongs to another hiker."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The hike does not exist."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The action is incompatible with the hike's current state, including hikes already completed or cancelled; the hike remains unchanged."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/{hikeId}/party-members": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/HikeId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Add a party member",
+        "operationId": "addPartyMember",
+        "description": "Adds the details of another known party member to the authenticated hiker's hike. Allowed only before `plannedDepartureAt`, while the hike is `registered`. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the hike with its party.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HikeWithParty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, invalid `hikeId`, or missing or invalid fields."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role or must change their password, or the hike belongs to another hiker."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The hike does not exist."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hike has already started, or is completed or cancelled, or all the declared party members (`partySize - 1`) already have their details; the party remains unchanged."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/hikes/{hikeId}/party-members/{memberId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/HikeId"
+        },
+        {
+          "$ref": "#/components/parameters/MemberId"
+        }
+      ],
+      "put": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Update a party member",
+        "operationId": "updatePartyMember",
+        "description": "Replaces the details of a known party member of the authenticated hiker's hike; an omitted or `null` `mobileNumber` removes the phone number. Allowed only before `plannedDepartureAt`, while the hike is `registered`. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns the hike with its party.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HikeWithParty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Malformed JSON, invalid `hikeId` or `memberId`, or missing or invalid fields."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role or must change their password, or the hike belongs to another hiker."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The hike does not exist, or the member does not belong to it."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hike has already started, or is completed or cancelled; the member remains unchanged."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Hikes"
+        ],
+        "summary": "Remove a party member",
+        "operationId": "removePartyMember",
+        "description": "Removes a known party member from the authenticated hiker's hike before its planned departure time. The declared `partySize` stays the same. **Permissions:** hiker.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns the hike with the remaining party members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HikeWithParty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Invalid `hikeId` or `memberId`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "The user is not authenticated."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "The user does not have the required role or must change their password, or the hike belongs to another hiker."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "The hike does not exist, or the member does not belong to it."
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "The hike has reached its planned departure time, or is completed or cancelled."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "connect.sid",
+        "description": "Session cookie set by `POST /session`."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "description": "Body of every error response.",
+        "required": [
+          "code",
+          "name",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "HTTP status code.",
+            "examples": [
+              400
+            ]
+          },
+          "name": {
+            "type": "string",
+            "enum": [
+              "BadRequestError",
+              "UnauthorizedError",
+              "ForbiddenError",
+              "NotFoundError",
+              "ConflictError",
+              "InternalServerError"
+            ],
+            "description": "Error class."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable reason. Validation errors are formatted `<field path>: <reason>` (empty path for errors on the whole body or query)."
+          }
+        }
+      },
+      "Date": {
+        "type": "string",
+        "format": "date",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "Calendar date, formatted `YYYY-MM-DD`.",
+        "examples": [
+          "2026-12-17"
+        ]
+      },
+      "Time": {
+        "type": "string",
+        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+        "description": "Time of day in the hut timezone (Europe/Rome), formatted `HH:mm`.",
+        "examples": [
+          "12:00"
+        ]
+      },
+      "UtcDateTime": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+        "description": "UTC timestamp without fractional seconds, formatted `YYYY-MM-DDTHH:mm:ssZ`.",
+        "examples": [
+          "2027-01-10T08:00:00Z"
+        ]
+      },
+      "Menu": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Original Markdown of the slot menu, or `null` if no menu has been set.",
+        "examples": [
+          "**Alpine Menu**\n- Barley soup\n- *Apple strudel*"
+        ]
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "hiker",
+          "employee",
+          "warden"
+        ]
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role",
+          "must_change_password"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Stored lowercase."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "`true` for accounts created by staff with a temporary password, until it is changed with `PUT /accounts/current/password`. While `true`, every other route that requires authentication answers `403` (\"Password change required\")."
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Case-insensitive; surrounding spaces are removed."
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Any non-empty string: the length limits of new passwords are not applied at login."
+          }
+        }
+      },
+      "NewPassword": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "New password, 8 to 128 characters (`PASSWORD_MIN_LENGTH`/`PASSWORD_MAX_LENGTH` in `backend/src/config/config.ts`). Stored as a salted hash, never in plain text."
+      },
+      "RegistrationRequest": {
+        "type": "object",
+        "description": "Any other field (e.g. `role`) is ignored.",
+        "required": [
+          "fullname",
+          "mobile_number",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "fullname": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "At least one non-space character; surrounding spaces are removed."
+          },
+          "mobile_number": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "At least one non-space character; surrounding spaces are removed."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Surrounding spaces are removed; stored lowercase, so it is case-insensitive for registration and login."
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "At most 200 characters after removing surrounding spaces; `null` if omitted; a value of only spaces is stored as `\"\"`."
+          },
+          "emergency_contact": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "At most 200 characters after removing surrounding spaces; `null` if omitted; a value of only spaces is stored as `\"\"`."
+          }
+        }
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_password": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            ],
+            "description": "8 to 128 characters, different from `current_password`."
+          }
+        }
+      },
+      "PasswordResetRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Case-insensitive; surrounding spaces are removed."
+          }
+        }
+      },
+      "PasswordResetConfirmRequest": {
+        "type": "object",
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The `token` query parameter of the reset link."
+          },
+          "new_password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        }
+      },
+      "StaffHiker": {
+        "type": "object",
+        "description": "A hiker profile found by the staff: a registered hiker, or a temporary hiker (without an account, created by a staff booking).",
+        "required": [
+          "id",
+          "bookingId",
+          "fullname",
+          "mobile_number",
+          "email",
+          "hasAccount"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Account id; `null` for a temporary hiker."
+          },
+          "bookingId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Booking of a temporary hiker, to use as `reservationId` in `/reservations/{reservationId}`; `null` for a registered hiker."
+          },
+          "fullname": {
+            "type": "string"
+          },
+          "mobile_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email",
+            "description": "`null` for a temporary hiker."
+          },
+          "hasAccount": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Slot": {
+        "type": "object",
+        "required": [
+          "date",
+          "start_time",
+          "duration",
+          "total_seats",
+          "available_seats",
+          "menu"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "start_time": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Duration in minutes."
+          },
+          "total_seats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "available_seats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "menu": {
+            "$ref": "#/components/schemas/Menu"
+          }
+        }
+      },
+      "SlotOccupancy": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Slot"
+          },
+          {
+            "type": "object",
+            "required": [
+              "bookedSeats"
+            ],
+            "properties": {
+              "bookedSeats": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ]
+      },
+      "AvailableTable": {
+        "type": "object",
+        "required": [
+          "tableNumber",
+          "assignedSeats"
+        ],
+        "properties": {
+          "tableNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "assignedSeats": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "Availability": {
+        "type": "object",
+        "required": [
+          "available",
+          "menu"
+        ],
+        "properties": {
+          "available": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableTable"
+            },
+            "description": "Proposed table arrangement for the whole party; empty when booking has closed for the slot or the party cannot be seated."
+          },
+          "menu": {
+            "$ref": "#/components/schemas/Menu"
+          }
+        }
+      },
+      "SlotTable": {
+        "type": "object",
+        "required": [
+          "tableNumber",
+          "seats"
+        ],
+        "properties": {
+          "tableNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "SlotConfiguration": {
+        "type": "object",
+        "required": [
+          "date",
+          "startTime",
+          "endTime",
+          "tables",
+          "totalSeats"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "startTime": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "endTime": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlotTable"
+            }
+          },
+          "totalSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sum of the seats of all the tables."
+          }
+        }
+      },
+      "SlotReference": {
+        "type": "object",
+        "description": "An existing slot, identified by date and start time.",
+        "required": [
+          "date",
+          "startTime"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "startTime": {
+            "$ref": "#/components/schemas/Time"
+          }
+        }
+      },
+      "CreateSlotRequest": {
+        "type": "object",
+        "description": "Exactly one of `tables` and `copyFrom` is required.",
+        "required": [
+          "date",
+          "startTime",
+          "endTime"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "tables"
+            ]
+          },
+          {
+            "required": [
+              "copyFrom"
+            ]
+          }
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "startTime": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "endTime": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ],
+            "description": "Later than `startTime`."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlotTable"
+            },
+            "minItems": 1,
+            "description": "Tables and seats of the slot; `tableNumber` unique within the array."
+          },
+          "copyFrom": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SlotReference"
+              }
+            ],
+            "description": "Existing slot whose tables and seats are copied."
+          }
+        }
+      },
+      "DefineMenuRequest": {
+        "type": "object",
+        "required": [
+          "date",
+          "startTime",
+          "menu"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "startTime": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ],
+            "description": "Start time of the slot."
+          },
+          "menu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5000,
+            "description": "Markdown (bold, italic, item lists and sub items) with at least one non-space character, stored as sent (not trimmed); `null` removes the menu."
+          }
+        }
+      },
+      "SlotMenu": {
+        "type": "object",
+        "required": [
+          "date",
+          "startTime",
+          "menu"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "startTime": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "menu": {
+            "$ref": "#/components/schemas/Menu"
+          }
+        }
+      },
+      "CopyWeekRequest": {
+        "type": "object",
+        "required": [
+          "sourceWeekStart",
+          "targetWeekStarts"
+        ],
+        "properties": {
+          "sourceWeekStart": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Date"
+              }
+            ],
+            "description": "Monday of the week to copy."
+          },
+          "targetWeekStarts": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Date"
+                }
+              ],
+              "description": "Monday of a week, formatted `YYYY-MM-DD`."
+            },
+            "minItems": 1,
+            "maxItems": 52,
+            "uniqueItems": true,
+            "description": "Mondays of the weeks receiving the copy: no duplicates, must not contain `sourceWeekStart`, each week must start after the current week (Europe/Rome)."
+          }
+        }
+      },
+      "CopyWeekResponse": {
+        "type": "object",
+        "required": [
+          "sourceWeekStart",
+          "targetWeekStarts",
+          "slotsPerWeek"
+        ],
+        "properties": {
+          "sourceWeekStart": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Date"
+              }
+            ],
+            "description": "Monday of the copied week."
+          },
+          "targetWeekStarts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Date"
+            },
+            "uniqueItems": true,
+            "description": "Mondays of the weeks that received the copy."
+          },
+          "slotsPerWeek": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of slots copied into each target week."
+          }
+        }
+      },
+      "Seating": {
+        "type": "object",
+        "required": [
+          "table_number",
+          "assigned_seats"
+        ],
+        "properties": {
+          "table_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "assigned_seats": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "Requirement": {
+        "type": "object",
+        "description": "Dietary requirements of a subset of the party.",
+        "required": [
+          "hasAllergies",
+          "details"
+        ],
+        "properties": {
+          "hasAllergies": {
+            "type": "boolean"
+          },
+          "details": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "People of the subset and their dietary restrictions or allergies, with at least one non-space character (e.g. `\"2 vegetarians\"`); surrounding spaces are removed.",
+            "examples": [
+              "2 vegetarians"
+            ]
+          }
+        }
+      },
+      "Reservation": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "slot",
+          "partySize",
+          "seatings",
+          "requirements"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "slot": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ],
+            "description": "Start time of the slot."
+          },
+          "partySize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "seatings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Seating"
+            }
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            }
+          }
+        }
+      },
+      "ReservationWithMenu": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Reservation"
+          },
+          {
+            "type": "object",
+            "required": [
+              "menu"
+            ],
+            "properties": {
+              "menu": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Menu"
+                  }
+                ],
+                "description": "Original Markdown of the booked slot, or `null` if no menu has been set."
+              }
+            }
+          }
+        ]
+      },
+      "StaffReservation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReservationWithMenu"
+          },
+          {
+            "type": "object",
+            "required": [
+              "hikerId"
+            ],
+            "properties": {
+              "hikerId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Account id of the hiker; `null` for a temporary hiker."
+              }
+            }
+          }
+        ]
+      },
+      "ActiveReservation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReservationWithMenu"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "offered"
+                ],
+                "description": "`waiting` for a waiting list request (`seatings` is empty), `offered` for a pending offer (`seatings` are the held seats); omitted for a confirmed reservation."
+              },
+              "offerExpiresAt": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ],
+                "description": "Present only for a pending offer (`status: \"offered\"`): deadline to accept it, the earlier of 6 hours after the offer and the slot start."
+              }
+            }
+          }
+        ]
+      },
+      "WaitingListRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReservationWithMenu"
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "seatings": {
+                "maxItems": 0,
+                "description": "Always empty: no seats are held while waiting."
+              },
+              "status": {
+                "const": "waiting"
+              }
+            }
+          }
+        ]
+      },
+      "StaffCreatedReservation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Reservation"
+          },
+          {
+            "type": "object",
+            "required": [
+              "hikerId"
+            ],
+            "properties": {
+              "hikerId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Account id of the hiker; `null` for a temporary hiker."
+              },
+              "initialPassword": {
+                "type": "string",
+                "pattern": "^MH-\\d{8}$",
+                "description": "Only in `registered` mode: initial password of the new account, also emailed to the hiker.",
+                "examples": [
+                  "MH-54493093"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "HikerReservationRequest": {
+        "type": "object",
+        "description": "Request of a hiker, booking for themself. Other fields (e.g. `hiker`) are ignored. A staff body also matches this schema: the role of the session account, not the body, decides which schema applies.",
+        "required": [
+          "date",
+          "slot",
+          "partySize"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "slot": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ],
+            "description": "Start time of the slot."
+          },
+          "partySize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "description": "Dietary requirements of subsets of the party; if omitted, none are declared."
+          }
+        }
+      },
+      "StaffReservationRequest": {
+        "type": "object",
+        "description": "Request of an employee or the warden, booking on behalf of the hiker described in `hiker`. No other fields are accepted.",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "slot",
+          "partySize",
+          "hiker"
+        ],
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "slot": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ],
+            "description": "Start time of the slot."
+          },
+          "partySize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "description": "Dietary requirements of subsets of the party; if omitted, none are declared."
+          },
+          "hiker": {
+            "$ref": "#/components/schemas/BookingHiker"
+          }
+        }
+      },
+      "BookingHiker": {
+        "description": "Who a staff booking is for, selected by `mode`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ExistingBookingHiker"
+          },
+          {
+            "$ref": "#/components/schemas/TemporaryBookingHiker"
+          },
+          {
+            "$ref": "#/components/schemas/RegisteredBookingHiker"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "mode",
+          "mapping": {
+            "existing": "#/components/schemas/ExistingBookingHiker",
+            "temporary": "#/components/schemas/TemporaryBookingHiker",
+            "registered": "#/components/schemas/RegisteredBookingHiker"
+          }
+        }
+      },
+      "ExistingBookingHiker": {
+        "type": "object",
+        "description": "An existing hiker account.",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "hikerId"
+        ],
+        "properties": {
+          "mode": {
+            "const": "existing"
+          },
+          "hikerId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "TemporaryBookingHiker": {
+        "type": "object",
+        "description": "A hiker without an account.",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "fullname"
+        ],
+        "properties": {
+          "mode": {
+            "const": "temporary"
+          },
+          "fullname": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "mobile_number": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        }
+      },
+      "RegisteredBookingHiker": {
+        "type": "object",
+        "description": "Creates a hiker account, with a generated initial password that must be changed, and books for it.",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "fullname",
+          "mobile_number",
+          "email"
+        ],
+        "properties": {
+          "mode": {
+            "const": "registered"
+          },
+          "fullname": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "mobile_number": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Stored lowercase."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "emergency_contact": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "UpdateReservationRequest": {
+        "type": "object",
+        "description": "At least one of `date`, `slot`, `partySize`, `requirements` or (staff only) `seatings` must be provided; unknown fields are ignored and do not count, so a body with none of these answers `400`.",
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "slot": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ],
+            "description": "Start time of the slot."
+          },
+          "partySize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "description": "Replaces all the previous requirements; an empty list removes them."
+          },
+          "seatings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Seating"
+            },
+            "minItems": 1,
+            "description": "Staff only; for a hiker it is discarded, so a body with only `seatings` is empty. Tables the party sits at, replacing the automatic assignment: each `table_number` a table of the slot, at most once; each `assigned_seats` at most the free seats of that table; the seats must add up to the party size, using no more tables than the automatic assignment would."
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "date"
+            ]
+          },
+          {
+            "required": [
+              "slot"
+            ]
+          },
+          {
+            "required": [
+              "partySize"
+            ]
+          },
+          {
+            "required": [
+              "requirements"
+            ]
+          },
+          {
+            "required": [
+              "seatings"
+            ]
+          }
+        ]
+      },
+      "PartyMember": {
+        "type": "object",
+        "description": "A known party member, other than the hiker who registered the hike.",
+        "required": [
+          "id",
+          "fullName",
+          "mobileNumber"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "mobileNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` if not provided."
+          }
+        }
+      },
+      "PartyMemberRequest": {
+        "type": "object",
+        "required": [
+          "fullName"
+        ],
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Name and surname; surrounding spaces are removed."
+          },
+          "mobileNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Non-blank, or `null`; surrounding spaces are removed; omitted or `null` means no phone number."
+          }
+        }
+      },
+      "PopularHike": {
+        "type": "object",
+        "required": [
+          "id",
+          "destination",
+          "route",
+          "passagePoints"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "destination": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "passagePoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "In route order."
+          }
+        }
+      },
+      "HikeSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PopularHike"
+          },
+          {
+            "type": "object",
+            "required": [
+              "plannedDepartureAt",
+              "expectedReturnAt",
+              "completedAt"
+            ],
+            "properties": {
+              "plannedDepartureAt": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "expectedReturnAt": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "completedAt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "`null` until the hike is completed or cancelled; the hike is cancelled if `completedAt` is before `plannedDepartureAt`."
+              }
+            }
+          }
+        ]
+      },
+      "HikeWithParty": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/HikeSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "partySize",
+              "partyMembers"
+            ],
+            "properties": {
+              "partySize": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "People taking part, the hiker included; `null` if not declared."
+              },
+              "partyMembers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PartyMember"
+                },
+                "description": "Known party members other than the hiker; `[]` if none."
+              }
+            }
+          }
+        ]
+      },
+      "HikeStatus": {
+        "type": "string",
+        "enum": [
+          "registered",
+          "active",
+          "overdue",
+          "completed",
+          "cancelled"
+        ],
+        "description": "Computed at request time from the hike times: `registered` not departed yet; `active` departed and not confirmed yet; `overdue` active, and the expected return time has passed; `completed` confirmed after departure; `cancelled` confirmed before departure."
+      },
+      "Hike": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/HikeWithParty"
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "$ref": "#/components/schemas/HikeStatus"
+              }
+            }
+          }
+        ]
+      },
+      "RegisterHikeRequest": {
+        "type": "object",
+        "required": [
+          "destination",
+          "route",
+          "plannedDepartureAt",
+          "expectedReturnAt"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Name of the destination."
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Description of the route."
+          },
+          "passagePoints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "default": [],
+            "description": "In route order."
+          },
+          "plannedDepartureAt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ],
+            "description": "Future departure time."
+          },
+          "expectedReturnAt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ],
+            "description": "Later than `plannedDepartureAt`."
+          },
+          "partySize": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "People taking part, the hiker included; if omitted, the party size is unknown."
+          },
+          "partyMembers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyMemberRequest"
+            },
+            "default": [],
+            "description": "Known party members other than the hiker, possibly only some of them. If `partySize` is given, at most `partySize - 1` members."
+          }
+        }
+      },
+      "CompleteHikeRequest": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "cancel",
+              "confirm_return"
+            ],
+            "description": "`cancel`: allowed before `plannedDepartureAt` while the hike is `registered`. `confirm_return`: allowed from `plannedDepartureAt` while the hike is `active` or `overdue`."
+          }
+        }
+      },
+      "ActiveHikeHiker": {
+        "type": "object",
+        "required": [
+          "id",
+          "fullname",
+          "mobileNumber",
+          "emergencyContact"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "fullname": {
+            "type": "string"
+          },
+          "mobileNumber": {
+            "type": "string"
+          },
+          "emergencyContact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` if not provided."
+          }
+        }
+      },
+      "ActiveHike": {
+        "type": "object",
+        "required": [
+          "id",
+          "hiker",
+          "destination",
+          "route",
+          "passagePoints",
+          "plannedDepartureAt",
+          "expectedReturnAt",
+          "overdue"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hiker": {
+            "$ref": "#/components/schemas/ActiveHikeHiker"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "passagePoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "In route order."
+          },
+          "plannedDepartureAt": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "expectedReturnAt": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "`true` if `expectedReturnAt` has passed."
+          }
+        }
+      },
+      "EmergencyHiker": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ActiveHikeHiker"
+          },
+          {
+            "type": "object",
+            "required": [
+              "email",
+              "notes"
+            ],
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`null` if not provided."
+              }
+            }
+          }
+        ]
+      },
+      "EmergencyDetails": {
+        "type": "object",
+        "required": [
+          "id",
+          "hiker",
+          "destination",
+          "route",
+          "passagePoints",
+          "plannedDepartureAt",
+          "expectedReturnAt",
+          "overdue",
+          "overdueMinutes",
+          "partySize",
+          "partyMembers"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hiker": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmergencyHiker"
+              }
+            ],
+            "description": "The hiker who registered the hike."
+          },
+          "destination": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "passagePoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "In route order."
+          },
+          "plannedDepartureAt": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "expectedReturnAt": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "overdue": {
+            "const": true,
+            "description": "Always `true`."
+          },
+          "overdueMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Whole minutes elapsed since `expectedReturnAt`."
+          },
+          "partySize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "People taking part, the hiker included; `null` if not declared."
+          },
+          "partyMembers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyMember"
+            },
+            "description": "Known party members other than the hiker; `[]` if none."
+          }
+        }
+      },
+      "HikeAlert": {
+        "type": "object",
+        "required": [
+          "id",
+          "hikeId",
+          "hikerName",
+          "destination",
+          "expectedReturnAt",
+          "kind",
+          "overdueHours",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hikeId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hikerName": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "expectedReturnAt": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "overdue",
+              "returned"
+            ]
+          },
+          "overdueHours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 2,
+            "maximum": 6,
+            "description": "Hours past the expected return (2 to 6); `null` for `returned`."
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          }
+        }
+      }
+    },
+    "parameters": {
+      "ReservationId": {
+        "name": "reservationId",
+        "in": "path",
+        "required": true,
+        "description": "Reservation identifier.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "HikeId": {
+        "name": "hikeId",
+        "in": "path",
+        "required": true,
+        "description": "Hike identifier.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "MemberId": {
+        "name": "memberId",
+        "in": "path",
+        "required": true,
+        "description": "Party member identifier, as returned in `partyMembers`.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "DateQuery": {
+        "name": "date",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Date"
+        },
+        "description": "Day to read, `YYYY-MM-DD`."
+      },
+      "From": {
+        "name": "from",
+        "in": "query",
+        "required": false,
+        "description": "Inclusive start date; not after `to`.",
+        "schema": {
+          "$ref": "#/components/schemas/Date"
+        }
+      },
+      "To": {
+        "name": "to",
+        "in": "query",
+        "required": false,
+        "description": "Inclusive end date.",
+        "schema": {
+          "$ref": "#/components/schemas/Date"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Maximum number of results. Any numeric value equal to an integer is accepted (e.g. `1e1` means 10).",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 400,
+              "name": "BadRequestError",
+              "message": "date: Invalid input: expected string, received undefined"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Not authenticated",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 401,
+              "name": "UnauthorizedError",
+              "message": "Not authenticated"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Not allowed for this role",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 403,
+              "name": "ForbiddenError",
+              "message": "Not allowed for this role"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 404,
+              "name": "NotFoundError",
+              "message": "Resource not found"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Conflict with the current state of the resource",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 409,
+              "name": "ConflictError",
+              "message": "Conflict with the current state of the resource"
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "An unexpected error occurred",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 500,
+              "name": "InternalServerError",
+              "message": "An unexpected error occurred"
+            }
+          }
+        }
+      }
+    }
+  }
+}

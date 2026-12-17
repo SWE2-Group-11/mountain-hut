@@ -256,7 +256,7 @@ describe("PATCH /api/v1/reservations/:reservationId", () => {
 
     describe("changing only the requirements", () => {
         it("replaces the whole list of requirements", async () => {
-            // api.md says a new list replaces the old one. The old "shellfish" entry must disappear.
+            // api.json says a new list replaces the old one. The old "shellfish" entry must disappear.
             setNow();
             const requirements = [
                 { hasAllergies: true, details: "1 peanut allergy" },
@@ -414,7 +414,7 @@ describe("PATCH /api/v1/reservations/:reservationId", () => {
         });
 
         it("answers 404 for a time that is not a slot", async () => {
-            // api.md: a requested slot that does not exist is 404 for PATCH.
+            // api.json: a requested slot that does not exist is 404 for PATCH.
             setNow();
 
             const res = await mario.patch(`${RESERVATIONS_URL}/1`).send({ slot: "15:00" });

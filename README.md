@@ -230,7 +230,7 @@ docs/       Project documentation
 ## Documentation
 
 - [Architecture](docs/architecture.md): components and backend layers
-- [API](docs/api.md): REST endpoints
+- [API](docs/api.json): REST endpoints (OpenAPI 3.1)
 - [Database](docs/database.md): schema, rules and SQL scripts
 - [Stack](docs/stack.md): libraries and tools used by backend, frontend and E2E tests
 - [Working agreement](docs/working-agreement.md): branches, commits, pull requests

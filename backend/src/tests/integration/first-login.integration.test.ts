@@ -13,7 +13,7 @@ import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE, WARDEN, PASS
  * MH-171 First login after employee registration (backend MH-172) - integration tests.
  * Requirement (MH-07 clarification): an account created by staff gets a random password, told to
  * the hiker; the hiker must change it at the next login and can always recover it by email; reset
- * links expire after 24 hours. Contract: docs/api.md (PUT /accounts/current/password,
+ * links expire after 24 hours. Contract: docs/api.json (PUT /accounts/current/password,
  * POST /accounts/password-reset, POST /accounts/password-reset/confirm, POST /reservations in
  * "registered" mode) and docs/database.md (password_reset_token).
  *
@@ -159,7 +159,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("until the change, every hiker route answers 403 Password change required and changes nothing", async () => {
-            // api.md: every other route that requires authentication answers 403 until the change
+            // api.json: every other route that requires authentication answers 403 until the change
             const anna = await createHikerByStaff();
             const hiker = await loggedIn(ANNA, anna.initialPassword);
             const before = {
@@ -185,7 +185,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("until the change, public routes and logout still work", async () => {
-            // api.md: only routes that require authentication are blocked; GET /slots does not
+            // api.json: only routes that require authentication are blocked; GET /slots does not
             const anna = await createHikerByStaff();
             const hiker = await loggedIn(ANNA, anna.initialPassword);
 
@@ -204,14 +204,14 @@ describe("First login after employee registration - integration", () => {
             });
 
             it("a wrong current password answers 401", async () => {
-                // api.md: 401 if current_password is wrong
+                // api.json: 401 if current_password is wrong
                 const res = await hiker.put(PASSWORD_URL).send({ current_password: "not the one", new_password: NEW_PASSWORD });
 
                 expect(res.status).toBe(401);
                 expect(res.body).toEqual({ code: 401, name: expect.any(String), message: expect.any(String) });
             });
 
-            // api.md: current_password required and non-empty; new_password required, 8 to 128 characters,
+            // api.json: current_password required and non-empty; new_password required, 8 to 128 characters,
             // different from current_password
             it.each([
                 ["current_password is missing", () => ({ new_password: NEW_PASSWORD })],
@@ -238,7 +238,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("after the change the same session can book right away and only the new password works", async () => {
-            // PO + api.md: the change clears the flag, also in the current session
+            // PO + api.json: the change clears the flag, also in the current session
             const anna = await createHikerByStaff();
             const hiker = await loggedIn(ANNA, anna.initialPassword);
 
@@ -262,7 +262,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("a password change cancels a pending reset link", async () => {
-            // api.md: the change invalidates any pending reset link; database.md: the token row is deleted
+            // api.json: the change invalidates any pending reset link; database.md: the token row is deleted
             const anna = await createHikerByStaff();
             const token = await requestToken(ANNA);
             const hiker = await loggedIn(ANNA, anna.initialPassword);
@@ -319,7 +319,7 @@ describe("First login after employee registration - integration", () => {
 
     describe("reset email request", () => {
         it("a hiker created by staff can ask for a reset email before ever logging in", async () => {
-            // PO: in any case the hiker can recover the password via email; api.md: link to <CLIENT_ORIGIN>/reset-password?token=
+            // PO: in any case the hiker can recover the password via email; api.json: link to <CLIENT_ORIGIN>/reset-password?token=
             await createHikerByStaff();
 
             const res = await request(app).post(RESET_URL).send({ email: ANNA });
@@ -334,7 +334,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("the request answers the same for an unknown address, a staff address and a hiker", async () => {
-            // api.md: 202 always, so the endpoint does not reveal which addresses have an account; staff never get the email
+            // api.json: 202 always, so the endpoint does not reveal which addresses have an account; staff never get the email
             await createHikerByStaff();
             const answers = [];
             // The hiker comes last: setImmediate is FIFO, so once its email is in the inbox any email
@@ -356,7 +356,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("the email address is case-insensitive", async () => {
-            // api.md: email is case-insensitive
+            // api.json: email is case-insensitive
             await createHikerByStaff();
 
             expect((await request(app).post(RESET_URL).send({ email: "  ANNA.First@MountainHut.TEST " })).status).toBe(202);
@@ -364,7 +364,7 @@ describe("First login after employee registration - integration", () => {
             await waitForResetEmails(ANNA, 1);
         });
 
-        // api.md: 400 for a missing or invalid email
+        // api.json: 400 for a missing or invalid email
         it("a missing email answers 400", async () => {
             const res = await request(app).post(RESET_URL).send({});
 
@@ -382,7 +382,7 @@ describe("First login after employee registration - integration", () => {
         // The 5-minute comparison lives in the SQL of password-reset-dao: no unit test can cover it, so the
         // two sides of the limit are checked here (5 minutes minus a second, then exactly 5 minutes).
         it("a second request within 5 minutes sends no new email and keeps the first link", async () => {
-            // api.md: a new email is sent at most every 5 minutes per account
+            // api.json: a new email is sent at most every 5 minutes per account
             const start = freezeClock();
             await createHikerByStaff();
             const token = await requestToken(ANNA);
@@ -397,7 +397,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("a request after 5 minutes sends a new link that replaces the older one", async () => {
-            // api.md: the link replaces any earlier link
+            // api.json: the link replaces any earlier link
             const start = freezeClock();
             await createHikerByStaff();
             const oldToken = await requestToken(ANNA);
@@ -437,7 +437,7 @@ describe("First login after employee registration - integration", () => {
 
     describe("reset with the link", () => {
         it("the link sets a new password and clears the forced change", async () => {
-            // PO: the hiker can recover the password via email; api.md: the reset clears must_change_password
+            // PO: the hiker can recover the password via email; api.json: the reset clears must_change_password
             const anna = await createHikerByStaff();
             const token = await requestToken(ANNA);
 
@@ -453,7 +453,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("the link works only once", async () => {
-            // api.md: the link works only once
+            // api.json: the link works only once
             await createHikerByStaff();
             const token = await requestToken(ANNA);
             expect((await confirm(token, NEW_PASSWORD)).status).toBe(204);
@@ -466,7 +466,7 @@ describe("First login after employee registration - integration", () => {
         // The 24-hour comparison lives in the SQL of password-reset-dao: no unit test can cover it, so the
         // two sides of the limit are checked here (24 hours minus a second, then exactly 24 hours).
         it("the link still works just before 24 hours", async () => {
-            // PO + api.md: the link expires after 24 hours
+            // PO + api.json: the link expires after 24 hours
             const start = freezeClock();
             await createHikerByStaff();
             const token = await requestToken(ANNA);
@@ -477,7 +477,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("the link is refused after 24 hours and the password stays the same", async () => {
-            // PO + api.md: the link expires after 24 hours
+            // PO + api.json: the link expires after 24 hours
             const start = freezeClock();
             const anna = await createHikerByStaff();
             const token = await requestToken(ANNA);
@@ -490,7 +490,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("an unknown token is refused", async () => {
-            // api.md: 400 if the token is unknown
+            // api.json: 400 if the token is unknown
             await createHikerByStaff();
             await requestToken(ANNA);
 
@@ -505,7 +505,7 @@ describe("First login after employee registration - integration", () => {
                 token = await requestToken(ANNA);
             });
 
-            // api.md: token required, at most 256 characters; new_password required, 8 to 128 characters
+            // api.json: token required, at most 256 characters; new_password required, 8 to 128 characters
             it.each([
                 ["token is missing", () => ({ new_password: NEW_PASSWORD })],
                 ["token is empty", () => ({ token: "", new_password: NEW_PASSWORD })],
@@ -529,7 +529,7 @@ describe("First login after employee registration - integration", () => {
         });
 
         it("sessions already open are not logged out by a reset", async () => {
-            // api.md: sessions already open are not logged out (their flag is an open question, not asserted)
+            // api.json: sessions already open are not logged out (their flag is an open question, not asserted)
             const anna = await createHikerByStaff();
             const open = await loggedIn(ANNA, anna.initialPassword);
             const token = await requestToken(ANNA);
