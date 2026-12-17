@@ -4,7 +4,7 @@ export interface ReservationState {
   partySize: number;
 }
 
-// GET /slots?date=YYYY-MM-DD
+// GET /slots?date=YYYY-MM-DD (with includeFull=true, a full slot has available_seats 0)
 export interface Slot {
   date: string;
   start_time: string;

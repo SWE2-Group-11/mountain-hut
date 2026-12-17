@@ -67,7 +67,7 @@ export const TimeSlotStep: React.FC<TimeSlotStepProps> = ({
               >
                 <span className="block">{slot.start_time}</span>
                 <span className={`block text-[10px] ${isSelected ? 'text-gray-200' : 'text-[#7C8885]'}`}>
-                  {slot.available_seats} seats left
+                  {slot.available_seats > 0 ? `${slot.available_seats} seats left` : 'Full · waiting list'}
                 </span>
               </button>
             );

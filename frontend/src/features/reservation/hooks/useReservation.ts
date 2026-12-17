@@ -46,7 +46,8 @@ export function useReservation() {
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [reservation, setReservation] = useState<Reservation | null>(null);
 
-  // Load the bookable slots whenever the date changes (or a refresh is requested)
+  // Load the bookable slots whenever the date changes (or a refresh is requested).
+  // Full slots are listed too: the party can join their waiting list.
   useEffect(() => {
     if (!state.selectedDate) return;
     let cancelled = false;
@@ -56,7 +57,7 @@ export function useReservation() {
       setSlotsLoading(true);
       setSlotsError(null);
       try {
-        const data: Slot[] = await apiClient.get(`/slots?date=${date}`);
+        const data: Slot[] = await apiClient.get(`/slots?date=${date}&includeFull=true`);
         if (cancelled) return;
         setSlots(data);
 
@@ -67,6 +68,10 @@ export function useReservation() {
           const checked = data.find((s) => s.start_time === pending.slot);
           if (!checked) {
             setPrefillNotice(`The ${pending.slot} table is no longer available on this day. Please choose another time.`);
+          } else if (checked.available_seats === 0) {
+            setPrefillNotice(
+              `The ${pending.slot} meal is now full. Your party can join its waiting list, or you can choose another time.`
+            );
           } else if (pending.partySize !== null && pending.partySize > checked.available_seats) {
             setPrefillNotice(
               `Only ${checked.available_seats} ${checked.available_seats === 1 ? 'seat is' : 'seats are'} left at ${pending.slot}. Your party can join the waiting list, or you can choose fewer people.`
