@@ -7,6 +7,7 @@ import { BookingItem } from './BookingItem';
 import { bookingReference } from '../utils/bookingReference';
 import { CHANGE_CUTOFF_HOURS } from '../utils/changeWindow';
 import type { CancelOutcome } from '../hooks/useCancelBooking';
+import type { AcceptOutcome } from '../hooks/useAcceptOffer';
 
 export const MyBookings: React.FC = () => {
   const { bookings, loading, error, reload, replaceBooking, markCancelled, cancelledIds } = useMyBookings();
@@ -15,7 +16,9 @@ export const MyBookings: React.FC = () => {
   // The booking that was just changed: confirmed in a pop-up and highlighted in the list for a few seconds
   const [saved, setSaved] = useState<{ id: number; reference: string } | null>(null);
   // A booking that was just cancelled: only confirmed in a pop-up, it is no longer in the list
-  const [cancelled, setCancelled] = useState<{ alreadyGone: boolean } | null>(null);
+  const [cancelled, setCancelled] = useState<{ alreadyGone: boolean; kind: 'booking' | 'request' | 'offer' } | null>(null);
+  // An offer from the waiting list that was just accepted (or was no longer there)
+  const [accepted, setAccepted] = useState<AcceptOutcome | null>(null);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(null), 6000);
@@ -28,16 +31,31 @@ export const MyBookings: React.FC = () => {
     return () => clearTimeout(timer);
   }, [cancelled]);
 
+  useEffect(() => {
+    if (!accepted) return;
+    const timer = setTimeout(() => setAccepted(null), 8000);
+    return () => clearTimeout(timer);
+  }, [accepted]);
+
+  // The seats of the offer became a booking (or the offer is gone): show the list as the server has it
+  const handleAccepted = (outcome: AcceptOutcome) => {
+    setSaved(null);
+    setCancelled(null);
+    setAccepted(outcome);
+    reload();
+  };
+
   const handleSaved = (updated: Reservation) => {
     replaceBooking(updated);
     setEditingId(null);
     setSaved({ id: updated.id, reference: bookingReference(updated.id) });
   };
 
-  const handleCancelled = (id: number, outcome: CancelOutcome) => {
-     markCancelled(id);
+  const handleCancelled = (booking: Reservation, outcome: CancelOutcome) => {
+    markCancelled(booking.id);
     setCancellingId(null);
-  setCancelled({ alreadyGone: outcome === 'gone' });
+    const kind = booking.status === 'waiting' ? 'request' : booking.status === 'offered' ? 'offer' : 'booking';
+    setCancelled({ alreadyGone: outcome === 'gone', kind });
   };
 
   return (
@@ -46,7 +64,7 @@ export const MyBookings: React.FC = () => {
         <h1 className="text-4xl font-serif font-bold text-[#1C2826] mb-2">My bookings</h1>
         <p className="text-[#5A6865]">
           Your upcoming tables. You can change a booking up to {CHANGE_CUTOFF_HOURS} hours before it starts, and cancel it
-          at any time.
+          at any time. A meal that was full can show up here as a waiting list request, or as seats offered to you.
         </p>
       </div>
 
@@ -79,16 +97,51 @@ export const MyBookings: React.FC = () => {
         >
           <CheckCircle2 className="w-6 h-6 shrink-0" />
           <div className="text-sm">
-            <p className="font-bold">{cancelled.alreadyGone ? 'Booking already cancelled' : 'Booking cancelled'}</p>
-   <p className="text-white/85">
-  {cancelled.alreadyGone
-    ? 'This booking no longer exists.'
-    : 'Your booking was cancelled. The places are free again.'}
-</p>
+            <p className="font-bold">
+              {cancelled.kind === 'request'
+                ? cancelled.alreadyGone ? 'Request already withdrawn' : 'Request withdrawn'
+                : cancelled.kind === 'offer'
+                  ? cancelled.alreadyGone ? 'Offer no longer available' : 'Offer declined'
+                  : cancelled.alreadyGone ? 'Booking already cancelled' : 'Booking cancelled'}
+            </p>
+            <p className="text-white/85">
+              {cancelled.alreadyGone
+                ? 'This one no longer exists.'
+                : cancelled.kind === 'request'
+                  ? 'You are no longer on the waiting list for this meal.'
+                  : cancelled.kind === 'offer'
+                    ? 'The seats go to the next hiker on the list.'
+                    : 'Your booking was cancelled. The places are free again.'}
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setCancelled(null)}
+            aria-label="Close confirmation"
+            className="ml-auto p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {accepted && (
+        <div
+          role="status"
+          className="fixed top-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md flex items-center gap-3 rounded-2xl bg-[#234E39] text-white px-5 py-4 shadow-2xl"
+        >
+          <CheckCircle2 className="w-6 h-6 shrink-0" />
+          <div className="text-sm">
+            <p className="font-bold">{accepted === 'accepted' ? 'Table booked' : 'Offer no longer available'}</p>
+            <p className="text-white/85">
+              {accepted === 'accepted'
+                ? 'You accepted the seats. We sent you a confirmation by email.'
+                : 'The offer ran out or was withdrawn, so the list was refreshed.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAccepted(null)}
             aria-label="Close confirmation"
             className="ml-auto p-1 rounded-lg hover:bg-white/15 cursor-pointer"
           >
@@ -143,7 +196,8 @@ export const MyBookings: React.FC = () => {
                 setCancellingId(booking.id);
               }}
               onCancelClose={() => setCancellingId(null)}
-              onCancelled={(outcome) => handleCancelled(booking.id, outcome)}
+              onCancelled={(outcome) => handleCancelled(booking, outcome)}
+              onAccepted={handleAccepted}
             />
           ))}
         </ul>

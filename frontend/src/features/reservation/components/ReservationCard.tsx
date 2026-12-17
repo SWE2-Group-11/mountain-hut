@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Receipt, Calendar, Clock, Users } from 'lucide-react';
+import { AlertCircle, Receipt, Calendar, Clock, Hourglass, Users } from 'lucide-react';
 import { useReservation } from '../hooks/useReservation';
 import { DatePickerStep } from './DatePickerStep';
 import { TimeSlotStep } from './TimeSlotStep';
@@ -8,6 +8,7 @@ import { PartySizeStep } from './PartySizeStep';
 import { SummaryBox } from './SummaryBox';
 import { RequirementsStep } from './RequirementsStep';
 import { MealMenu } from '../../meal-menu/components/MealMenu';
+import { WaitingSteps } from '../../my-bookings/components/WaitingSteps';
 
 const formatLongDate = (date: Date) =>
   date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -25,6 +26,8 @@ export const ReservationCard: React.FC = () => {
     setSelectedDate,
     setSelectedTime,
     maxAvailableSeats,
+    maxPartySize,
+    joinsWaitingList,
     setPartySize,
     requirementRows,
     addRequirement,
@@ -41,6 +44,7 @@ export const ReservationCard: React.FC = () => {
   } = useReservation();
 
   // The receipt shows what the server confirmed, not what the form held
+  const onWaitingList = reservation?.status === 'waiting';
   const receiptDate = reservation
     ? formatLongDate(new Date(`${reservation.date}T00:00:00`))
     : '';
@@ -79,14 +83,16 @@ export const ReservationCard: React.FC = () => {
         <div className="bg-[#FAF6EE] border-2 border-dashed border-[#D4CDBA] rounded-3xl p-8 space-y-6 text-[#1C2826] relative">
           {/* Header */}
           <div className="text-center border-b border-[#EFEADF] pb-6 space-y-2">
-            <div className="w-12 h-12 bg-[#234E39] text-white rounded-2xl flex items-center justify-center mx-auto shadow-sm">
-              <Receipt className="w-6 h-6" />
+            <div className={`w-12 h-12 text-white rounded-2xl flex items-center justify-center mx-auto shadow-sm ${onWaitingList ? 'bg-[#B45309]' : 'bg-[#234E39]'}`}>
+              {onWaitingList ? <Hourglass className="w-6 h-6" /> : <Receipt className="w-6 h-6" />}
             </div>
             <span className="text-[10px] uppercase font-bold tracking-widest text-[#7C8885]">
               Reservation Voucher
             </span>
             <h2 className="text-2xl font-serif font-bold">Mountain Hut Refuge</h2>
-            <p className="text-xs text-[#5A6865]">Booking #{reservation.id} confirmed</p>
+            <p className="text-xs text-[#5A6865]">
+              {onWaitingList ? `Waiting list request #${reservation.id} received` : `Booking #${reservation.id} confirmed`}
+            </p>
           </div>
 
           {/* Details */}
@@ -136,7 +142,24 @@ export const ReservationCard: React.FC = () => {
 {selectedSlot && selectedSlot.start_time === reservation.slot && (
   <MealMenu menu={selectedSlot.menu} title={`Menu at ${reservation.slot}`} className="bg-white" />
 )}
+            {onWaitingList && (
+              <div className="bg-[#FDF6E3] rounded-2xl p-5 border-2 border-[#E0B84A] space-y-4 text-[#6B5200]">
+                <span className="font-bold flex items-center gap-2 uppercase tracking-wider text-[10px]">
+                  <Hourglass className="w-4 h-4" />
+                  On the waiting list
+                </span>
+                <div className="bg-white/70 rounded-xl px-3 py-4 text-[#1C2826]">
+                  <WaitingSteps status="waiting" />
+                </div>
+                <p>
+                  No table is booked yet. If seats free up, we offer them to you by email. You then have 6 hours (and
+                  not later than the start of the meal) to accept.
+                </p>
+                <p>You can find or withdraw this request in My bookings.</p>
+              </div>
+            )}
             {/* Table assignment decided by the server */}
+            {!onWaitingList && (
             <div className="bg-white rounded-2xl p-4 border border-[#EFEADF] space-y-2">
               <span className="font-bold text-[#234E39] block uppercase tracking-wider text-[10px]">
                 Assigned Seating
@@ -158,12 +181,15 @@ export const ReservationCard: React.FC = () => {
                 ))}
               </ul>
             </div>
+            )}
           </div>
 
           {/* Footer */}
           <div className="text-center pt-2">
             <p className="text-[10px] text-[#7C8885]">
-              Please show this confirmation on arrival. Tables are shared with other guests.
+              {onWaitingList
+                ? 'Nothing else to do: we write to you if a table becomes available.'
+                : 'Please show this confirmation on arrival. Tables are shared with other guests.'}
             </p>
             <button
               type="button"
@@ -200,7 +226,8 @@ export const ReservationCard: React.FC = () => {
           <PartySizeStep
             partySize={partySize}
             onUpdatePartySize={setPartySize}
-            maxSeats={maxAvailableSeats}
+            maxSeats={maxPartySize}
+            availableSeats={selectedSlot ? maxAvailableSeats : null}
           />
           <RequirementsStep
             rows={requirementRows}
@@ -216,6 +243,7 @@ export const ReservationCard: React.FC = () => {
             isFormValid={isFormValid}
             isSubmitting={isSubmitting}
             maxSeats={maxAvailableSeats}
+            joinsWaitingList={joinsWaitingList}
             onBookTable={confirmReservation}
           />
         </>
