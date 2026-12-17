@@ -4,7 +4,7 @@ import { useMyHikes } from '../hooks/useMyHikes';
 import { HikeItem } from './HikeItem';
 
 export const MyHikes: React.FC = () => {
-  const { hikes, loading, error, notice, reload, refreshWithNotice, replaceConfirmed } = useMyHikes();
+  const { hikes, loading, error, notice, reload, refreshWithNotice, replaceConfirmed, replaceParty } = useMyHikes();
 
   return (
     <div className="w-full max-w-3xl mx-auto space-y-6">
@@ -46,7 +46,13 @@ export const MyHikes: React.FC = () => {
       ) : (
         <ul className="space-y-5">
           {hikes.map((hike) => (
-            <HikeItem key={hike.id} hike={hike} onConfirmed={replaceConfirmed} onOutdated={refreshWithNotice} />
+            <HikeItem
+              key={hike.id}
+              hike={hike}
+              onConfirmed={replaceConfirmed}
+              onPartyChanged={replaceParty}
+              onOutdated={refreshWithNotice}
+            />
           ))}
         </ul>
       )}
