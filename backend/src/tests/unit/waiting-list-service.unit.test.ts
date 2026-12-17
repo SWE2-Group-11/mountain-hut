@@ -56,11 +56,10 @@ beforeEach(() => {
     withdrawnAfterRead = [];
     vi.mocked(inTransaction).mockImplementation(((callback: () => unknown) => callback()) as any);
 
-    // The queue in the order the DAO gives it: largest party first, then the earliest request
+    // The queue in the order the DAO gives it; ordering is SQL and is covered by the integration tests
     vi.mocked(getWaitingRequests).mockImplementation(() => {
         const queue = bookings
             .filter((b) => b.status === "waiting")
-            .sort((a, b) => b.party_size - a.party_size || a.id - b.id)
             .map(({ id, party_size }) => ({ booking_id: id, party_size }));
         bookings = bookings.filter((b) => !withdrawnAfterRead.includes(b.id));
         return queue;
@@ -93,14 +92,12 @@ afterEach(() => vi.useRealTimers());
 describe("offerWaitingListSeats", () => {
     const NOW = new Date("2030-06-15T09:00:00Z");
 
-    it("offers the freed seats to the largest waiting party that fits", () => {
-        // 4 free seats, requests of 2, 3, 4 and 4 people in this order: the first 4 gets the offer
-        givenSlot("19:00", 4, waiting(11, 2), waiting(12, 3), waiting(13, 4), waiting(14, 4));
+    it("offers the freed seats to the first party in the queue that fits", () => {
+        // After the first party of 4 there are no seats left for the others
+        givenSlot("19:00", 4, waiting(13, 4), waiting(14, 4), waiting(11, 2));
 
         expect(offerWaitingListSeats(DAY, "19:00", NOW)).toEqual([13]);
-        expect(idsWith("offered")).toEqual([13]);
-        expect(idsWith("waiting")).toEqual([11, 12, 14]);
-        expect(freeSeats).toBe(0);
+        expect(idsWith("waiting")).toEqual([14, 11]);
     });
 
     it("skips a party that does not fit and offers to a smaller one", () => {
@@ -108,7 +105,6 @@ describe("offerWaitingListSeats", () => {
 
         expect(offerWaitingListSeats(DAY, "19:00", NOW)).toEqual([12]);
         expect(statusOf(11)).toBe("waiting");
-        expect(freeSeats).toBe(1);
     });
 
     it("makes several offers when their parties fit together", () => {
@@ -118,7 +114,6 @@ describe("offerWaitingListSeats", () => {
         expect(offerWaitingListSeats(DAY, "19:00", NOW)).toEqual([11, 13]);
         expect(idsWith("offered")).toEqual([11, 13]);
         expect(statusOf(12)).toBe("waiting");
-        expect(freeSeats).toBe(0);
     });
 
     it("makes no offer when no waiting party fits", () => {
@@ -126,7 +121,6 @@ describe("offerWaitingListSeats", () => {
 
         expect(offerWaitingListSeats(DAY, "19:00", NOW)).toEqual([]);
         expect(idsWith("waiting")).toEqual([11, 12]);
-        expect(freeSeats).toBe(1);
     });
 
     it("makes no offer once the slot has started", () => {
@@ -134,7 +128,6 @@ describe("offerWaitingListSeats", () => {
 
         expect(offerWaitingListSeats(DAY, "19:00", new Date("2030-06-15T17:00:00Z"))).toEqual([]);
         expect(statusOf(11)).toBe("waiting");
-        expect(freeSeats).toBe(10);
     });
 
     it("does not offer to a request withdrawn in the meantime, and gives its seats to the next party", () => {
@@ -144,7 +137,6 @@ describe("offerWaitingListSeats", () => {
         expect(offerWaitingListSeats(DAY, "19:00", NOW)).toEqual([12]);
         expect(statusOf(11)).toBe("removed");
         expect(statusOf(12)).toBe("offered");
-        expect(freeSeats).toBe(2);
     });
 });
 

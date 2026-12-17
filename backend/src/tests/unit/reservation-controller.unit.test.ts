@@ -790,17 +790,18 @@ describe("GET /reservations — getReservations controller", () => {
     const waitingRequest = makeWaiting(43, "19:00", 3);
     const offer = makeOffered(44, "19:00", "2030-06-15T08:00:00Z", [[2, 2]]);
 
+    const byId = (id: number) => getReservations(HIKER_ID).find((r) => r.id === id);
+
     beforeEach(() => {
         vi.mocked(getActiveBookingsByHiker).mockReturnValue([confirmed, waitingRequest, offer]);
     });
 
     it("marks a waiting request as waiting, with no seats", () => {
-        expect(getReservations(HIKER_ID)[1]).toMatchObject({ id: 43, partySize: 3, seatings: [], status: "waiting" });
+        expect(byId(43)).toMatchObject({ partySize: 3, seatings: [], status: "waiting" });
     });
 
     it("marks a pending offer as offered, with the time it expires", () => {
-        expect(getReservations(HIKER_ID)[2]).toMatchObject({
-            id: 44,
+        expect(byId(44)).toMatchObject({
             partySize: 2,
             seatings: seatsOf([2, 2]),
             status: "offered",
@@ -809,9 +810,9 @@ describe("GET /reservations — getReservations controller", () => {
     });
 
     it("shows a confirmed reservation without status or deadline", () => {
-        const [reservation] = getReservations(HIKER_ID);
+        const reservation = byId(BOOKING_ID);
 
-        expect(reservation).toMatchObject({ id: BOOKING_ID, seatings: seatsOf([1, 4]) });
+        expect(reservation).toMatchObject({ seatings: seatsOf([1, 4]) });
         expect(reservation).not.toHaveProperty("status");
         expect(reservation).not.toHaveProperty("offerExpiresAt");
     });
