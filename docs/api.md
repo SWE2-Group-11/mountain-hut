@@ -84,9 +84,10 @@ Base URL: `http://localhost:3000/api/v1`
 - **Authentication:** not required
 - **Query parameters:**
   - `date`: required date, formatted `YYYY-MM-DD`
+  - `includeFull`: optional, `true` or `false` (default `false`); `true` also lists the full slots (`available_seats` is `0`), whose waiting list can be joined with `POST /reservations/waiting-list`
 - **Responses:**
-  - `200 OK` returns the bookable slots for the day, ordered by start time, or `[]` if none are bookable. Each slot includes `date`, `start_time`, `duration` in minutes, `total_seats`, `available_seats`, and `menu`. The `menu` field contains the original Markdown string or `null` if no menu has been set.
-  - `400 Bad Request`: missing date or invalid date
+  - `200 OK` returns the bookable slots for the day, ordered by start time, or `[]` if none are bookable. A slot is bookable if it starts in 2 hours or more, has tables and, unless `includeFull` is `true`, has at least one free seat. Each slot includes `date`, `start_time`, `duration` in minutes, `total_seats`, `available_seats`, and `menu`. The `menu` field contains the original Markdown string or `null` if no menu has been set.
+  - `400 Bad Request`: missing date or invalid date, or `includeFull` other than `true` or `false`
   - `500 Internal Server Error`: unexpected server error
 
 ### GET /slots/availability - Check availability for a party

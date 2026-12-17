@@ -4,7 +4,7 @@ export interface ReservationState {
   partySize: number;
 }
 
-// GET /slots?date=YYYY-MM-DD
+// GET /slots?date=YYYY-MM-DD (with includeFull=true, a full slot has available_seats 0)
 export interface Slot {
   date: string;
   start_time: string;
@@ -20,6 +20,10 @@ export interface Seating {
   assigned_seats: number;
 }
 
+// A confirmed reservation has no status. "waiting": on the waiting list of a full slot.
+// "offered": seats are held for the hiker, who has until offerExpiresAt to accept them.
+export type WaitingStatus = 'waiting' | 'offered';
+
 export interface Reservation {
   id: number;
   date: string;
@@ -28,6 +32,9 @@ export interface Reservation {
   seatings: Seating[];
   requirements?: Requirement[];
     menu?: string | null;
+  status?: WaitingStatus;
+  /** UTC timestamp, only for status "offered" */
+  offerExpiresAt?: string;
 }
 
 export interface Requirement {

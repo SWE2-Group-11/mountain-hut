@@ -1,4 +1,4 @@
-import { getAvailableSlotsByDate, getSavedConfigurations, getSlot, getSlotTables, saveSlot, TableInput, getSlotOccupancyByDate } from "../dao/slot-dao";
+import { getAvailableSlotsByDate, getSavedConfigurations, getSlot, getSlotsByDate, getSlotTables, saveSlot, TableInput, getSlotOccupancyByDate } from "../dao/slot-dao";
 import { getBookingAvailability } from "../dao/booking-dao";
 import {
     CreateSlotRequestDTO,
@@ -19,12 +19,14 @@ import { timeToMinutes } from "../services/date-service";
 
 /**
  * Retrieves the slots of a day that can still be booked, with their availability.
- * @param request The request payload containing the date (YYYY-MM-DD).
- * @returns The bookable slots, or [] if none is available.
+ * @param request The request payload containing the date (YYYY-MM-DD) and, with includeFull,
+ *        the request to also list the full slots, whose waiting list can be joined.
+ * @returns The bookable slots, or [] if none is available. A slot without tables is never listed:
+ *          it can neither be booked nor joined.
  */
 export const getSlots = (request: GetSlotsRequestDTO): SlotDTO[] =>
-    getAvailableSlotsByDate(request.date)
-        .filter(({ slot }) => isBookingOpen(slot))
+    (request.includeFull ? getSlotsByDate(request.date) : getAvailableSlotsByDate(request.date))
+        .filter(({ slot, total_seats }) => total_seats > 0 && isBookingOpen(slot))
         .map(slotAvailabilityToSlotDTO);
 
 /**
