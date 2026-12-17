@@ -408,11 +408,25 @@
         ],
         "summary": "Get the bookable slots of a date",
         "operationId": "getSlots",
-        "description": "Returns the slots of the selected date that can still be booked, with their availability. **Authentication:** not required.",
+        "description": "Returns the slots of the selected date that can still be booked, with their availability. A slot is bookable if it starts in 2 hours or more, has tables and, unless `includeFull` is `true`, has at least one free seat. **Authentication:** not required.",
         "security": [],
         "parameters": [
           {
             "$ref": "#/components/parameters/DateQuery"
+          },
+          {
+            "name": "includeFull",
+            "in": "query",
+            "required": false,
+            "description": "`true` also lists the full slots (`available_seats` is `0`), whose waiting list can be joined with `POST /reservations/waiting-list`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
           }
         ],
         "responses": {
@@ -431,7 +445,7 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest",
-            "description": "Missing or invalid `date`."
+            "description": "Missing or invalid `date`, or `includeFull` other than `true` or `false`."
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError",
