@@ -29,6 +29,7 @@ vi.mock("../../dao/booking-dao", () => ({
     getTablesAvailability: vi.fn(),
 }));
 vi.mock("../../dao/dietary-requirement-dao", () => ({ replaceRequirements: vi.fn() }));
+vi.mock("../../services/waiting-list-service", () => ({offerWaitingListSeats: vi.fn(() => []), }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 vi.mock("../../notifications/booking-confirmation", () => ({ notifyBookingCreated: vi.fn() }));
 vi.mock("../../notifications/booking-change", () => ({ notifyBookingChanged: vi.fn() }));
@@ -629,6 +630,7 @@ describe("DELETE /reservations/:id — cancelReservationByWarden controller", ()
     });
 
     it("cancels the reservation and notifies the hiker", () => {
+        vi.mocked(getBooking).mockReturnValue(makeReservation());
         expect(cancelReservationByWarden(BOOKING_ID)).toBeUndefined();
         // Why: the email is fire-and-forget, so the call is the only observable effect of the notification
         expect(notifyBookingCancelled).toHaveBeenCalled();

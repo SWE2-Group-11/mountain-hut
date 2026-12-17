@@ -46,6 +46,8 @@ export class SlotDTO {
  */
 export const GetSlotsRequestSchema = z.object({
     date: DateSchema,
+    // GET /slots only: also list the full slots, whose waiting list can be joined
+    includeFull: z.stringbool({ truthy: ["true"], falsy: ["false"] }).optional(),
 });
 
 /**

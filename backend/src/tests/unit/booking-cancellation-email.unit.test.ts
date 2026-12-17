@@ -111,6 +111,16 @@ describe("notifyBookingCancelled", () => {
         expect(sent[0].text).toContain("12:00-13:00");
     });
 
+    it("says in the subject and in both bodies that the reservation was cancelled", async () => {
+        await notifyBookingCancelled(CANCELLATION, sender);
+
+        const [email] = sent;
+        expect(email.subject).toMatch(/cancelled/i);
+        expect(email.subject).toContain("MH-000007");
+        expect(email.text).toMatch(/reservation .*has been cancelled/i);
+        expect(email.html).toMatch(/reservation .*has been cancelled/i);
+    });
+
     it("sends through the default sender when none is given", async () => {
         await notifyBookingCancelled(CANCELLATION);
 

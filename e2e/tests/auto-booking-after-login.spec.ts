@@ -152,8 +152,9 @@ test.describe('Booking after log in - the slot changed since the check', () => {
     await submitLoginForm(page, hiker.email, hiker.password);
     await bookingPageReady(page);
 
-    await expect(page.getByRole('status').filter({ hasText: start })).toContainText(/no longer available/i);
-    await expect(bookButton(page)).toBeDisabled();
+    await expect(page.getByRole('status').filter({ hasText: start })).toContainText(/meal is now full/i);
+    await expect(page.getByRole('button', { name: 'Join the waiting list' })).toBeEnabled();
+    await expect(bookButton(page)).toHaveCount(0);
     expect(await bookingsIn(hiker, DAY, start)).toEqual([]);
   });
 });

@@ -45,6 +45,8 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
 }) => {
   const itemRef = useRef<HTMLLIElement>(null);
   const started = slotHasStarted(reservation.date, reservation.slot);
+  // On the waiting list, or with seats offered: not a table yet, so only the hiker's own decision counts
+  const pending = reservation.status !== undefined;
 
   // After a change, bring the reservation into view: the hiker may have several
   useEffect(() => {
@@ -70,9 +72,15 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
               Started
             </span>
           )}
+          {pending && (
+            <span className="inline-block mt-2 px-3 py-1 rounded-full bg-[#FDF6E3] border border-[#EBD9A8] text-[#6B5200] text-xs font-semibold">
+              {reservation.status === 'waiting' ? 'On the waiting list' : 'Seats offered'}
+            </span>
+          )}
         </div>
         {!editing && !cancelling && (
           <div className="flex flex-wrap gap-2">
+            {!pending && (
             <button
               type="button"
               onClick={onEdit}
@@ -82,6 +90,7 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
               <Pencil className="w-4 h-4" />
               Change reservation
             </button>
+            )}
             {canCancel && (
               <button
                 type="button"
@@ -106,7 +115,9 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({
 
       {!editing && !cancelling && (
         <p className="text-xs text-[#5A6865]">
-          {started
+          {pending
+            ? 'This hiker is on the waiting list of a full meal, so there is no table to change. The seats are offered by email if they free up.'
+            : started
             ? 'The slot has started, so this reservation can no longer be changed.'
             : `You can change this reservation until its slot starts. ${
                 notifiesHiker ? 'The hiker is told of the change by email.' : 'This guest has no account, so no email is sent.'

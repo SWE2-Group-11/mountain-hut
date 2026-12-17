@@ -75,6 +75,12 @@ export const HIKE_ALERT_CHECK_INTERVAL_MS = 60 * 1000;
 // Time elapsed between two claims of the same alert email by different wardens (to avoid sending multiple emails for the same alert)
 export const HIKE_ALERT_EMAIL_CLAIM_MS = 15 * 60 * 1000;
 
+// Maximum time the offer in the waiting list is valid, after which the reservation is automatically canceled
+export const WAITING_LIST_OFFER_TTL_HOURS = 6;
+
+// Time elapsed between two checks for accepted or canceled offers in the waiting list (and sending notifications to the hikers)
+export const WAITING_LIST_CHECK_INTERVAL_MS = 60 * 1000;
+
 // timezone in which the dates and start_time of the slots are expressed
 export const HUT_TIMEZONE = "Europe/Rome"; 
 
