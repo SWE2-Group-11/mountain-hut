@@ -87,7 +87,7 @@ describe("POST /api/v1/hikes", () => {
             const res = await hiker.post(HIKES_URL).send(body);
 
             expect(res.status).toBe(201);
-            expect(res.body).toEqual({ id: expect.any(Number), ...body, completedAt: null });
+            expect(res.body).toEqual({ id: expect.any(Number), ...body, completedAt: null, partySize: null, partyMembers: [] });
             // Follow-up through the API: the hike is saved and has not departed yet
             expect(await hikesOf(hiker)).toEqual([{ ...res.body, status: "registered" }]);
         });

@@ -185,3 +185,24 @@ export type StaffHikerDTO = {
     email: string | null;
     hasAccount: boolean;
 };
+
+
+/** Query of GET /reservations for employee/warden. */
+export const StaffReservationsQuerySchema = z.object({
+    hikerId: z.coerce.number().int().positive(),
+}).strict();
+
+export type StaffReservationsQueryDTO = z.infer<typeof StaffReservationsQuerySchema>;
+
+export type StaffReservationResponseDTO = ReservationWithMenuResponseDTO & {
+    hikerId: number | null; // null for temporary hikers
+};
+
+export type JoinWaitingListResponseDTO = ReservationWithMenuResponseDTO & {
+    status: "waiting";
+};
+
+export type ActiveReservationResponseDTO = ReservationWithMenuResponseDTO & {
+    status?: "waiting" | "offered";
+    offerExpiresAt?: string;
+};

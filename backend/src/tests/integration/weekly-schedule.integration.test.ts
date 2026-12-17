@@ -51,7 +51,7 @@ const createSlot = async (date: string, startTime: string, endTime: string, tabl
  * Raw insert: the source week is past, and POST /reservations refuses bookings for past slots.
  */
 const insertBooking = (date: string, startTime: string, tableNumber: number, seats: number): void => {
-    const { lastInsertRowid } = db.prepare("INSERT INTO booking (hiker_id) VALUES (NULL)").run();
+    const { lastInsertRowid } = db.prepare("INSERT INTO booking (hiker_id, status) VALUES (NULL, 'confirmed')").run();
     db.prepare(
         `INSERT INTO seated_at (booking_id, slot_date, slot_start_time, table_number, assigned_seats)
          VALUES (?, ?, ?, ?, ?)`

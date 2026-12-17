@@ -19,7 +19,8 @@ Primary keys in **bold**, `*` = nullable.
 - staff(**account_id** → account, name, role)
 - slot(**date**, **start_time**, duration, menu\*)
 - slot_table(**(slot_date, slot_start_time)** → slot, **table_number**, seats)
-- booking(**id**, hiker_id\* → hiker)
+- booking(**id**, hiker_id\* → hiker, status, offered_at\*)
+- is_waiting_for(**booking_id** → booking, (slot_date, slot_start_time) → slot, party_size)
 - temporary_hiker(**booking_id** → booking, full_name, mobile_number\*)
 - seated_at(**booking_id** → booking, **(slot_date, slot_start_time, table_number)** → slot_table, assigned_seats)
 - dietary_requirement(**id**, booking_id → booking, allergy_flag, description)
@@ -44,11 +45,23 @@ Primary keys in **bold**, `*` = nullable.
 - All `seated_at` rows of the same booking refer to the same slot.
 - For each `slot_table`: SUM(`assigned_seats`) ≤ `seats`.
 - `assigned_seats` ≥ 1.
-- Party size of a booking = SUM(`assigned_seats`).
-- A hiker can have at most one booking per slot.
-- A hiker can create a booking only up to 2 hours before the slot start (`date` + `start_time`); staff can create one for a hiker until the slot starts.
+- Party size of a booking = SUM(`assigned_seats`) if it is `confirmed` or `offered`, `is_waiting_for.party_size` if it is `waiting`.
+- A hiker can have at most one booking per slot, counting `waiting` and `offered` bookings too.
+- A hiker can book seats directly up to 2 hours before the slot start (`date` + `start_time`). Staff can book seats for a hiker until the slot starts. Before the slot starts, a hiker can join the waiting list if the party fits within the slot's total capacity and there are too few free seats. This waiting list rule also applies during the final 2 hours.
 - A booking can be changed only up to 48 hours before the slot start.
 - Every booking belongs to exactly one of: a hiker (`booking.hiker_id`) or a temporary hiker (a row in `temporary_hiker`), never both and never none.
+- `booking.status` ∈ {`confirmed`, `waiting`, `offered`}. `offered_at` is UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+- Rows of a booking in each status (checked by the backend):
+  - `waiting`: one `is_waiting_for` row, no `seated_at` rows, `offered_at` NULL;
+  - `offered`: no `is_waiting_for` row, at least one `seated_at` row, `offered_at` set;
+  - `confirmed`: no `is_waiting_for` row, at least one `seated_at` row, `offered_at` NULL.
+- `offered_at` is set if and only if `status` = `offered` (checked by the DB); it is cleared when the hiker accepts the offer.
+- Seats of a pending offer are held in `seated_at`, so they count as taken until the offer is accepted or expires.
+- Only bookings of a hiker (`hiker_id` not NULL) can be `waiting` or `offered` (checked by the DB): temporary hikers have no email to receive the offer.
+- When seats are freed in a slot, the waiting request with the largest `party_size` that fits is offered first. Ties go to the earliest request (lowest `booking.id`). The system keeps offering seats while another waiting party fits. A cancellation, a reservation change that frees seats, or an offer expiry triggers this process. The transaction that releases the seats also saves the new offers. Email notifications are sent after the transaction commits.
+- An offer expires at min(`offered_at` + 6 hours, slot start). The deadline is derived, not stored, so moving a slot earlier shortens it with no update.
+- Expired offers and waiting requests withdrawn by the hiker are deleted, like cancelled bookings.
+- The server checks for expired offers and started slots on startup and once a minute. It removes `waiting` and `offered` bookings for started slots without sending a notification. An offer can only be accepted before its deadline, even between checks.
 - `hike.planned_departure_at`, `hike.expected_return_at` and `hike.completed_at` are UTC (`YYYY-MM-DDTHH:MM:SSZ`); `expected_return_at` > `planned_departure_at`.
 - The state of a hike is derived from its times, with no extra column:
   - registered: `completed_at` is NULL and now < `planned_departure_at`;
@@ -57,21 +70,22 @@ Primary keys in **bold**, `*` = nullable.
   - completed: `completed_at` ≥ `planned_departure_at`;
   - cancelled: `completed_at` < `planned_departure_at` (marked as completed before it started).
 - `hike_alert` stores one alert per hike and threshold (2 through 6 hours after expected return). On recovery the check records only the latest due threshold for an open hike inside the alert window. The final 6-hour threshold stays eligible for one hour interval so the worker can reach it on its next check.
+- `hike_alert.kind` ∈ {`overdue`, `returned`}; an `overdue` alert has `overdue_hours` between 2 and 6, a `returned` alert has it NULL, and a hike has at most one `returned` alert.
+- `hike_alert_email.warden_id` must be a staff member with role `warden` (checked by the backend).
 - A safe return after an overdue email creates one `returned` alert. Its `overdue_hours` is NULL. The worker sends a resolution email to each warden who received an overdue email for that hike.
 - `hike_alert_email` tracks email delivery separately for each warden. The check retries failed deliveries for the latest overdue alert and for return alerts and uses a temporary claim to coordinate workers.
 - `position` starts at 1 and is consecutive within the same hike and within the same popular hike; in `has_pop_passage_point` the pair (`popular_hike_id`, `position`) is unique.
 - When a hiker selects a popular hike, its destination, route and passage points are copied into `hike` and `passage_point`: later changes to the popular hike do not affect registered hikes.
 - `popular_hike`, `pop_passage_point` and `has_pop_passage_point` are filled by the seed.
 - `hike.party_size` is the declared number of people, including the hiker who registered the hike. It is NULL if omitted.
-- `hike_party_member` stores the other participants whose details are known. The name is required and both contact fields are optional. If the total is declared, the controller must reject more than `party_size - 1` accompanying members.
+- `hike_party_member` stores the other participants whose details are known. The name is required and the mobile number is optional. If the total is declared, the controller must reject more than `party_size - 1` accompanying members.
 
 ## SQL scripts (`backend/src/database/sql/`)
 
 | File | Content |
 |---|---|
 | `drop.sql` | Drops all tables |
-| `init.sql` | Creates the core tables |
-| `hike-alerts.sql` | Ensures the alert tables exist, including on startup with an existing database |
+| `init.sql` | Creates all the tables |
 | `clear.sql` | Empties all tables, keeping the schema |
 | `seed.sql` | Popular hikes, inserted in every SEED_MODE |
 

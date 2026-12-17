@@ -115,6 +115,10 @@ Only the dates and times change: slots and bookings always start from the day of
 | Run a specific release | Replace `latest` with its version in step 4, e.g. `1.0.0` |
 | Reset the database (deletes all data) | `docker rm -f mountain-hut && docker volume rm mountain-hut-data`, then repeat step 4 |
 
+#### Upgrade to a release that changes the database schema
+
+The schema is created only together with the database, so an existing volume keeps the old tables and the backend fails on the new ones. After upgrading, reset the database (see the table above): this deletes all data and creates new demo data.
+
 #### Upgrade an existing volume from a release that ran as root
 
 The `node` user needs write access to `/app/data` and the existing SQLite files. If the `mountain-hut-data` volume is still owned by root, back it up and stop the old container. With the target image already pulled or built, update the ownership of the existing volume.
@@ -134,7 +138,7 @@ For contributors: run the system from the source code. To install and use it, se
 
 ### Setup
 
-Requires Node 22 or newer and Docker. From the repository root, create the two secret files from the templates and replace every value (both are gitignored):
+Requires Node 24 or newer (the version in `.nvmrc`, the one CI uses) and Docker. From the repository root, create the two secret files from the templates and replace every value (both are gitignored):
 
 ```bash
 cp .env.example .env                                # session secret
@@ -190,7 +194,7 @@ cd backend
 npm test
 ```
 
-End-to-end tests: Playwright starts everything they need, namely Mailpit (with Docker, or reusing one already listening on port 8025, whose emails the tests read), the backend on a fresh in-memory database and the frontend.
+End-to-end tests: Playwright starts everything they need, namely Mailpit (with Docker, or reusing one already listening on port 8025, whose emails the tests read), the backend on a fresh database file of its own for each run in the system temporary folder (deleted at the end; the specs write there only the data no endpoint can create) and the frontend.
 
 First time:
 
@@ -226,7 +230,7 @@ docs/       Project documentation
 ## Documentation
 
 - [Architecture](docs/architecture.md): components and backend layers
-- [API](docs/api.md): REST endpoints
+- [API](docs/api.json): REST endpoints (OpenAPI 3.1)
 - [Database](docs/database.md): schema, rules and SQL scripts
 - [Stack](docs/stack.md): libraries and tools used by backend, frontend and E2E tests
 - [Working agreement](docs/working-agreement.md): branches, commits, pull requests

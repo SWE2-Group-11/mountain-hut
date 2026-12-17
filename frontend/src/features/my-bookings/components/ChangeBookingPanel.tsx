@@ -10,10 +10,12 @@ interface ChangeBookingPanelProps {
     booking: Reservation;
     onSaved: (updated: Reservation) => void;
     onClose: () => void;
+    /** The staff change a reservation of a hiker: the same form, worded for them */
+    staff?: boolean;
 }
 
-export const ChangeBookingPanel: React.FC<ChangeBookingPanelProps> = ({ booking, onSaved, onClose }) => {
-    const change = useChangeBooking(booking, onSaved);
+export const ChangeBookingPanel: React.FC<ChangeBookingPanelProps> = ({ booking, onSaved, onClose, staff = false }) => {
+    const change = useChangeBooking(booking, onSaved, { staff });
     const errorRef = useRef<HTMLDivElement>(null);
     const requirements = booking.requirements ?? [];
 
@@ -32,7 +34,7 @@ export const ChangeBookingPanel: React.FC<ChangeBookingPanelProps> = ({ booking,
 
     return (
         <form onSubmit={handleSubmit} noValidate className="border-t border-[#EFEADF] pt-6 space-y-2">
-            <h3 className="text-lg font-serif font-bold text-[#1C2826]">Change your booking</h3>
+            <h3 className="text-lg font-serif font-bold text-[#1C2826]">{staff ? 'Change the reservation' : 'Change your booking'}</h3>
             <p className="text-sm text-[#5A6865] mb-4">Change only what you need: the rest stays as it is.</p>
 
             <DatePickerStep selectedDate={change.selectedDate} onSelectDate={change.setSelectedDate} />
@@ -121,8 +123,8 @@ export const ChangeBookingPanel: React.FC<ChangeBookingPanelProps> = ({ booking,
                 >
                     <AlertCircle className="w-5 h-5 shrink-0 text-red-500 mt-0.5" />
                     <div>
-                        <span className="font-bold block mb-0.5">Booking not changed</span>
-                        {change.error} Your booking stays as it was.
+                        <span className="font-bold block mb-0.5">{staff ? 'Reservation not changed' : 'Booking not changed'}</span>
+                        {change.error} {staff ? 'The reservation' : 'Your booking'} stays as it was.
                     </div>
                 </div>
             )}

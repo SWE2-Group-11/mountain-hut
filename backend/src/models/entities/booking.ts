@@ -1,3 +1,5 @@
+export type BookingStatus = "confirmed" | "waiting" | "offered";
+
 export class Booking {
     public id: number;
     public hiker_id: number | null;   // null for bookings of temporary hikers

@@ -137,7 +137,7 @@ test.describe('Define slot capacity - reuse a previous setup', () => {
     await expect(page.getByRole('radio').first()).toBeVisible();
     await setWhen(page, day, '19:00', '20:30');
     await pressCreate(page);
-    await expect(page.getByRole('alert')).toHaveText('Choose one of the previous setups.');
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText('Choose one of the previous setups.');
     expect(await slotsOf(page.request, day)).toEqual([]);
 
     // Day +400 is the furthest of the suite, so its setup is the first of the list
@@ -170,7 +170,8 @@ test.describe('Define slot capacity - mistakes are explained', () => {
   test('wrong times and tables are explained before sending', async ({ page }) => {
     const day = dayFromToday(14);
     await openSlotSetup(page);
-    const alert = page.getByRole('alert');
+    // Inside the page: a missing hiker's pop-up may be shown too (see tests/helpers.ts)
+    const alert = page.getByRole('main').getByRole('alert');
 
     await setWhen(page, day, '13:00', '12:00');
     await fillTable(page, 1, 1, 4);

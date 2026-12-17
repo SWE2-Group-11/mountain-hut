@@ -83,5 +83,5 @@ Examples:
 - The person merging checks that the merge method matches the table in "Merge strategy".
 
 ## Documentation
-- Docs live in the repo as Markdown and are reviewed like code.
-- `api.md`, `database.md` and `architecture.md` are part of the contract: they must always match the code in `dev`.
+- Docs live in the repo as Markdown, except the API, an OpenAPI 3.1 file (`api.json`), and are reviewed like code.
+- `api.json`, `database.md` and `architecture.md` are part of the contract: they must always match the code in `dev`.

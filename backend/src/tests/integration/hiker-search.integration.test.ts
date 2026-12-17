@@ -1,8 +1,8 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type TestAgent from "supertest/lib/agent";
 import { app } from "../../app";
-import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE, WARDEN } from "../helpers";
+import { resetTestDatabase, dayFromToday, loginAs, MARIO, EMPLOYEE, WARDEN, huTime } from "../helpers";
 
 vi.mock("../../notifications/initial-password", () => ({ notifyInitialPassword: vi.fn() }));
 
@@ -126,6 +126,21 @@ describe("Hiker search - integration", () => {
             expect(matches).toContainEqual(expect.objectContaining({ fullname: "Paolo Verdi", hasAccount: false }));
         });
 
+        describe("temporary guest whose booking has started", () => {
+            afterEach(() => vi.useRealTimers());
+
+            // A temporary guest exists only for its booking: once the slot starts it can no longer be changed.
+            it("is no longer returned", async () => {
+                vi.useFakeTimers({ toFake: ["Date"] });
+                vi.setSystemTime(huTime(dayFromToday(2), "12:00"));
+
+                const res = await staff.get(ACCOUNTS_URL).query({ name: "paolo" });
+
+                expect(res.status).toBe(200);
+                expect(res.body).toEqual([]);
+            });
+        });
+
         it("never returns a staff account", async () => {
             const res = await staff.get(ACCOUNTS_URL).query({ email: EMPLOYEE });
 
@@ -157,7 +172,7 @@ describe("Hiker search - integration", () => {
             expect(res.status).toBe(200);
             expect(res.body).toHaveLength(50);
             expect(res.body.map((match: Match) => match.fullname)).toEqual(Array.from({ length: 50 }, (_, i) => `Search Hiker ${String(i).padStart(2, "0")}`));
-        });
+        }, 10_000); // Registers 55 hikers through the API: scrypt makes it slower than the default 5 s timeout.
     });
 
     describe("validation", () => {

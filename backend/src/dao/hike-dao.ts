@@ -12,12 +12,7 @@ export type HikeInput = {
     planned_departure_at: string;   // UTC, YYYY-MM-DDTHH:MM:SSZ
     expected_return_at: string;     // UTC, YYYY-MM-DDTHH:MM:SSZ, after planned_departure_at
     party_size?: number | null;     // optional, positive integer, validated by the caller
-    party_members?: HikePartyMemberInput[] | null; // optional, names of the party members, validated by the caller
-};
-
-type HikePartyMemberInput = {
-    full_name: string;
-    mobile_number?: string | null;
+    party_members?: UpdateHikePartyMemberInput[] | null; // optional, names of the party members, validated by the caller
 };
 
 const toPartyMember = (row: HikePartyMember): HikePartyMember =>
@@ -40,26 +35,38 @@ type ActiveHikeRow = {
     hiker_name: string;
     hiker_mobile_number: string;
     hiker_emergency_contact: string | null;
+    hiker_email: string;
+    hiker_notes: string | null;
     destination: string;
     route: string;
     planned_departure_at: string;
     expected_return_at: string;
+    party_size: number | null;
     overdue: number;
 };
 
 type ActiveHikesParams = { now: string; returned_before: string | null };
 
-// Groups passage point rows, already ordered by parent and position, into parent id -> names
-const groupNames = <T extends { name: string }>(rows: T[], parentId: (row: T) => number): Map<number, string[]> => {
-    const groups = new Map<number, string[]>();
+// Which hikes are in progress at @now (departed, not completed or cancelled),
+// optionally only those expected back by @returned_before. Shared by every getActiveHikes query.
+const ACTIVE_HIKE_FILTER = `h.completed_at IS NULL AND h.planned_departure_at <= @now
+               AND (@returned_before IS NULL OR h.expected_return_at <= @returned_before)`;
+
+// Groups rows, already ordered by parent and then by their own order, into parent id -> values
+const groupBy = <T, V>(rows: T[], parentId: (row: T) => number, value: (row: T) => V): Map<number, V[]> => {
+    const groups = new Map<number, V[]>();
     for (const row of rows) {
         const id = parentId(row);
-        const names = groups.get(id) ?? [];
-        names.push(row.name);
-        groups.set(id, names);
+        const values = groups.get(id) ?? [];
+        values.push(value(row));
+        groups.set(id, values);
     }
     return groups;
 };
+
+// Groups passage point rows, already ordered by parent and position, into parent id -> names
+const groupNames = <T extends { name: string }>(rows: T[], parentId: (row: T) => number): Map<number, string[]> =>
+    groupBy(rows, parentId, (row) => row.name);
 
 /**
  * Retrieves the predefined hikes a hiker can start from.
@@ -194,7 +201,8 @@ export const getHikesByHiker = (hiker_id: number): Hike[] => {
  * @param now The current time.
  * @param returned_before If given, only the hikes whose expected return is at or before this time
  * (e.g. now - 2 hours for the missing hikes); all the hikes in progress if omitted.
- * @returns The active hikes with their passage points in route order and the contacts of their hiker,
+ * @returns The active hikes with their passage points in route order, the contacts and notes of their hiker,
+ * the declared party size and the other known party members in insertion order,
  * earliest expected return first, so overdue hikes come first (empty if none).
  */
 export const getActiveHikes = (now: Date, returned_before?: Date): ActiveHike[] => {
@@ -205,12 +213,13 @@ export const getActiveHikes = (now: Date, returned_before?: Date): ActiveHike[] 
 
     const rows = db.prepare<ActiveHikesParams, ActiveHikeRow>(
         `SELECT h.id, h.hiker_id, k.full_name AS hiker_name, k.mobile_number AS hiker_mobile_number,
-                k.emergency_contact AS hiker_emergency_contact, h.destination, h.route,
-                h.planned_departure_at, h.expected_return_at, h.expected_return_at < @now AS overdue
+                k.emergency_contact AS hiker_emergency_contact, a.email AS hiker_email, k.notes AS hiker_notes,
+                h.destination, h.route, h.planned_departure_at, h.expected_return_at, h.party_size,
+                h.expected_return_at < @now AS overdue
          FROM hike h
          JOIN hiker k ON k.account_id = h.hiker_id
-         WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
-           AND (@returned_before IS NULL OR h.expected_return_at <= @returned_before)
+         JOIN account a ON a.id = k.account_id
+         WHERE ${ACTIVE_HIKE_FILTER}
          ORDER BY h.expected_return_at, h.id`).all(params);
 
     const points = groupNames(
@@ -218,14 +227,23 @@ export const getActiveHikes = (now: Date, returned_before?: Date): ActiveHike[] 
             `SELECT pp.hike_id, pp.name
              FROM passage_point pp
              JOIN hike h ON h.id = pp.hike_id
-             WHERE h.completed_at IS NULL AND h.planned_departure_at <= @now
-               AND (@returned_before IS NULL OR h.expected_return_at <= @returned_before)
+             WHERE ${ACTIVE_HIKE_FILTER}
              ORDER BY pp.hike_id, pp.position`).all(params),
         (r) => r.hike_id);
 
+    const members = groupBy(
+        db.prepare<ActiveHikesParams, HikePartyMember>(
+            `SELECT m.id, m.hike_id, m.full_name, m.mobile_number
+             FROM hike_party_member m
+             JOIN hike h ON h.id = m.hike_id
+             WHERE ${ACTIVE_HIKE_FILTER}
+             ORDER BY m.hike_id, m.id`).all(params),
+        (r) => r.hike_id, toPartyMember);
+
     return rows.map((r) => new ActiveHike(r.id, r.hiker_id, r.hiker_name, r.hiker_mobile_number,
         r.hiker_emergency_contact, r.destination, r.route, points.get(r.id) ?? [],
-        r.planned_departure_at, r.expected_return_at, r.overdue === 1));
+        r.planned_departure_at, r.expected_return_at, r.overdue === 1,
+        r.hiker_email, r.hiker_notes, r.party_size, members.get(r.id) ?? []));
 };
 
 /**
@@ -284,6 +302,28 @@ export const updateHikePartyMember = (
          SET full_name = ?, mobile_number = ?
          WHERE hike_id = ? AND id = ?`
     ).run(input.full_name, input.mobile_number, hike_id, member_id).changes > 0;
+
+/**
+ * Adds a member to the party of the specified hike.
+ * The caller validates ownership, hike status, party size and member details.
+ */
+export const addHikePartyMember = (hike_id: number, input: UpdateHikePartyMemberInput): void => {
+    db.prepare<[number, string, string | null]>(
+        `INSERT INTO hike_party_member (hike_id, full_name, mobile_number)
+         VALUES (?, ?, ?)`
+    ).run(hike_id, input.full_name, input.mobile_number);
+};
+
+/** Removes a known member of the specified hike.
+ * @param hike_id The id of the hike.
+ * @param member_id The id of the member to remove.
+ * @returns Whether a member of this hike matched the given ID.
+ */
+export const removeHikePartyMember = (hike_id: number, member_id: number): boolean =>
+    db.prepare<[number, number]>(
+        `DELETE FROM hike_party_member
+         WHERE hike_id = ? AND id = ?`
+    ).run(hike_id, member_id).changes > 0;
 
 /**
  * Marks a hike as completed, or as cancelled if `completed_at` is before its

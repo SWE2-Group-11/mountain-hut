@@ -82,6 +82,13 @@ const getSlotsWithCapacityByDate = (
 export const getAvailableSlotsByDate = (date: string): SlotAvailability[] =>
     getSlotsWithCapacityByDate(date, true);
 
+/** Retrieves every slot of a day, full ones included.
+ * @param date The day of the slots (YYYY-MM-DD).
+ * @returns The slots with their total and available seats, ordered by start time.
+*/
+export const getSlotsByDate = (date: string): SlotAvailability[] =>
+    getSlotsWithCapacityByDate(date, false);
+
 /** Retrieves the occupancy of every slot for the given date, ordered by start time. 
  * @param date The day of the slots (YYYY-MM-DD).
  * @returns The slots with their total, available and booked seats.

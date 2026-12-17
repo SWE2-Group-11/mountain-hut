@@ -2,29 +2,38 @@ import express, { type Request, type Response } from "express";
 import {
     confirmHikeCompletion,
     listActiveHikes,
+    listEmergencyDetails,
     listHikeAlerts,
     listMissingHikes,
     listOwnHikes,
     listPopularHikes,
-    registerHike
+    registerHike,
+    removePartyMember,
+    updatePartyMember,
+    addPartyMember
 } from "../controllers/hike-controller";
 import {
     CompleteHikeRequestSchema,
     GetActiveHikesRequestSchema,
     GetHikeAlertsRequestSchema,
+    PartyMemberParamsSchema,
     GetPopularHikesRequestSchema,
     HikeIdParamsSchema,
     RegisterHikeRequestSchema,
+    UpdatePartyMemberRequestSchema,
     type ActiveHikeResponseDTO,
     type CompleteHikeRequestDTO,
     type CompleteHikeResponseDTO,
+    type EmergencyDetailsResponseDTO,
     type GetActiveHikesRequestDTO,
     type GetHikeAlertsRequestDTO,
     type HikeAlertResponseDTO,
     type HikeIdParamsDTO,
     type HikeResponseDTO,
+    type PartyMemberParamsDTO,
     type PopularHikeResponseDTO,
-    type RegisterHikeResponseDTO
+    type RegisteredHikeResponseDTO,
+    type UpdatePartyMemberRequestDTO
 } from "../models/dto/hike-dto";
 import { requireRole } from "../services/auth-service";
 import { validateBody, validateParams, validateQuery } from "../services/middleware-service";
@@ -40,12 +49,12 @@ router.get(
     }
 );
 
-// Register a planned hike for the authenticated user
+// Register a planned hike for the authenticated user, optionally with its party
 router.post(
     "/",
     requireRole("hiker"),
     validateBody(RegisterHikeRequestSchema),
-    (req: Request, res: Response<RegisterHikeResponseDTO>) => {
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
         const hike = registerHike(req.user!.id, req.body);
         res.status(201).json(hike);
     }
@@ -85,6 +94,16 @@ router.get(
     }
 );
 
+// List the route, party and emergency information of the missing hikes (still in progress at least
+// two hours after their expected return), so the warden can pass it to rescue services
+router.get(
+    "/emergency-details",
+    requireRole("warden"),
+    (_req: Request, res: Response<EmergencyDetailsResponseDTO[]>) => {
+        res.json(listEmergencyDetails());
+    }
+);
+
 // Cancel a planned hike or confirm a safe return for a hike in progress
 router.post(
     "/:hikeId/completion",
@@ -96,6 +115,41 @@ router.post(
         const { action } = req.body as CompleteHikeRequestDTO;
         res.json(confirmHikeCompletion(req.user!.id, hikeId, action));
     }
+);
+
+// Replace the details of a known party member of a hike of the authenticated hiker, before the hike starts
+router.put(
+    "/:hikeId/party-members/:memberId",
+    requireRole("hiker"),
+    validateParams(PartyMemberParamsSchema),
+    validateBody(UpdatePartyMemberRequestSchema),
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
+        const { hikeId, memberId } = req.parsedParams as PartyMemberParamsDTO;
+        res.json(updatePartyMember(req.user!.id, hikeId, memberId, req.body as UpdatePartyMemberRequestDTO));
+    }
+);
+
+// Add the details of another known party member to a hike of the authenticated hiker, before the hike starts
+router.post(
+    "/:hikeId/party-members",
+    requireRole("hiker"),
+    validateParams(HikeIdParamsSchema),
+    validateBody(UpdatePartyMemberRequestSchema),
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
+        const { hikeId } = req.parsedParams as HikeIdParamsDTO;
+        res.status(201).json(addPartyMember(req.user!.id, hikeId, req.body as UpdatePartyMemberRequestDTO));
+    }
+);
+
+// Remove a known member of a planned hike
+router.delete(
+    "/:hikeId/party-members/:memberId",
+    requireRole("hiker"),
+    validateParams(PartyMemberParamsSchema),
+    (req: Request, res: Response<RegisteredHikeResponseDTO>) => {
+        const { hikeId, memberId } = req.parsedParams as PartyMemberParamsDTO;
+        res.json(removePartyMember(req.user!.id, hikeId, memberId));
+      }
 );
 
 export default router;

@@ -5,7 +5,8 @@ import { BadRequestError } from "../../models/errors/badrequest-error";
 import { ConflictError } from "../../models/errors/conflict-error";
 import { notifyBookingCreated } from "../../notifications/booking-confirmation";
 import { DietaryRequirement } from "../../models/entities/dietary_requirement";
-import { cancelReservation, cancelReservationByWarden, createReservation, updateReservation, updateStaffReservation } from "../../controllers/reservation-controller";
+import { cancelReservation, cancelReservationByWarden, createReservation, getReservations, joinWaitingList, updateReservation, updateStaffReservation } from "../../controllers/reservation-controller";
+import { saveWaitingRequest } from "../../dao/waiting-list-dao";
 import { getBookingCancellation, notifyBookingCancelled } from "../../notifications/booking-cancellation";
 import { getSlot } from "../../dao/slot-dao";
 import {
@@ -29,6 +30,8 @@ vi.mock("../../dao/booking-dao", () => ({
     getTablesAvailability: vi.fn(),
 }));
 vi.mock("../../dao/dietary-requirement-dao", () => ({ replaceRequirements: vi.fn() }));
+vi.mock("../../services/waiting-list-service", () => ({offerWaitingListSeats: vi.fn(() => []), }));
+vi.mock("../../dao/waiting-list-dao", () => ({ saveWaitingRequest: vi.fn() }));
 vi.mock("../../database/database", () => ({ inTransaction: vi.fn() }));
 vi.mock("../../notifications/booking-confirmation", () => ({ notifyBookingCreated: vi.fn() }));
 vi.mock("../../notifications/booking-change", () => ({ notifyBookingChanged: vi.fn() }));
@@ -61,12 +64,37 @@ const makeReservation = (
     requirements: DietaryRequirement[] = [],
     hikerId: number | null = HIKER_ID,
 ): Reservation => ({
+    status: "confirmed",
     booking: new Booking(BOOKING_ID, hikerId),
     date: DAY,
     start_time: START_TIME,
     party_size: seats.reduce((sum, [, n]) => sum + n, 0),
     seatings: seats.map(([t, n]) => makeSeating(t, n)),
     dietary_requirements: requirements,
+});
+
+/** A waiting list request of the hiker for the slot: it holds no seats. */
+const makeWaiting = (id = BOOKING_ID, start_time = START_TIME, party_size = 4): Reservation => ({
+    status: "waiting",
+    booking: new Booking(id, HIKER_ID),
+    date: DAY,
+    start_time,
+    party_size,
+    dietary_requirements: [],
+});
+
+/** A pending offer of the hiker for the slot, holding [table, seats] pairs, made at offered_at (UTC). */
+const makeOffered = (
+    id = BOOKING_ID, start_time = START_TIME, offered_at = "2030-06-15T06:00:00Z", seats: [number, number][] = [[1, 4]],
+): Reservation => ({
+    status: "offered",
+    booking: new Booking(id, HIKER_ID),
+    date: DAY,
+    start_time,
+    party_size: seats.reduce((sum, [, n]) => sum + n, 0),
+    seatings: seats.map(([t, n]) => new SeatedAt(id, DAY, start_time, t, n)),
+    dietary_requirements: [],
+    offered_at,
 });
 
 beforeEach(() => {
@@ -446,6 +474,26 @@ describe("DELETE /reservations/:id — cancelReservation controller", () => {
 
         expect(() => cancelReservation(HIKER_ID, BOOKING_ID)).toThrow(ConflictError);
     });
+
+    it("lets the hiker withdraw their own waiting request", () => {
+        vi.mocked(getBooking).mockReturnValue(makeWaiting());
+
+        expect(cancelReservation(HIKER_ID, BOOKING_ID)).toBeUndefined();
+    });
+});
+
+describe("PATCH /reservations/:id — changing a waiting request or a pending offer", () => {
+    // Waiting requests hold no seats and offers hold seats for the waiting list: neither can be changed
+    it.each([
+        ["hiker", "waiting", () => updateReservation(HIKER_ID, BOOKING_ID, { partySize: 2 }), makeWaiting],
+        ["hiker", "offered", () => updateReservation(HIKER_ID, BOOKING_ID, { partySize: 2 }), makeOffered],
+        ["staff", "waiting", () => updateStaffReservation(BOOKING_ID, { partySize: 2 }), makeWaiting],
+        ["staff", "offered", () => updateStaffReservation(BOOKING_ID, { partySize: 2 }), makeOffered],
+    ])("refuses a %s change of a %s reservation with ConflictError", (_who, _status, change, make) => {
+        vi.mocked(getBooking).mockReturnValue(make());
+
+        expect(change).toThrow(ConflictError);
+    });
 });
 
 describe("PATCH /reservations/:id — updateStaffReservation controller (MH-13)", () => {
@@ -628,6 +676,7 @@ describe("DELETE /reservations/:id — cancelReservationByWarden controller", ()
     });
 
     it("cancels the reservation and notifies the hiker", () => {
+        vi.mocked(getBooking).mockReturnValue(makeReservation());
         expect(cancelReservationByWarden(BOOKING_ID)).toBeUndefined();
         // Why: the email is fire-and-forget, so the call is the only observable effect of the notification
         expect(notifyBookingCancelled).toHaveBeenCalled();
@@ -649,5 +698,122 @@ describe("DELETE /reservations/:id — cancelReservationByWarden controller", ()
         expect(cancelReservationByWarden(BOOKING_ID)).toBeUndefined();
         // Why: same as above, there is no other way to observe that no email is sent
         expect(notifyBookingCancelled).not.toHaveBeenCalled();
+    });
+});
+
+describe("POST /reservations/waiting-list — joinWaitingList controller", () => {
+    // The slot starts at 10:00 UTC (12:00 in Rome); the file's clock is at 07:00 UTC
+    const MENU = "**Alpine Menu**";
+    const join = (partySize: number) => joinWaitingList(HIKER_ID, { date: DAY, slot: START_TIME, partySize });
+
+    /** Two tables of 4 and 6 seats (capacity 10) with the given free seats. */
+    const givenFreeSeats = (onTable1: number, onTable2: number) =>
+        vi.mocked(getTablesAvailability).mockReturnValue([
+            { table_number: 1, seats: 4, free_seats: onTable1 },
+            { table_number: 2, seats: 6, free_seats: onTable2 },
+        ]);
+
+    beforeEach(() => {
+        vi.mocked(getSlot).mockReturnValue(new Slot(DAY, START_TIME, 60, MENU));
+        givenFreeSeats(0, 0);
+        vi.mocked(saveWaitingRequest).mockImplementation((hiker_id, date, start_time, party_size) => ({
+            status: "waiting",
+            booking: new Booking(BOOKING_ID, hiker_id),
+            date,
+            start_time,
+            party_size,
+            dietary_requirements: [],
+        }));
+    });
+
+    it("puts the party on the waiting list when the slot is full", () => {
+        expect(join(4)).toEqual({
+            id: BOOKING_ID,
+            date: DAY,
+            slot: START_TIME,
+            partySize: 4,
+            seatings: [],
+            requirements: [],
+            menu: MENU,
+            status: "waiting",
+        });
+    });
+
+    it("refuses with ConflictError while the slot still has seats for the party", () => {
+        givenFreeSeats(4, 0);
+
+        expect(() => join(4)).toThrow(ConflictError);
+    });
+
+    it("accepts a party one person larger than the free seats", () => {
+        givenFreeSeats(3, 0);
+
+        expect(join(4).status).toBe("waiting");
+    });
+
+    it("refuses a party larger than the total capacity of the slot", () => {
+        expect(() => join(11)).toThrow(BadRequestError);
+    });
+
+    it("accepts a party as large as the total capacity of the slot", () => {
+        expect(join(10).status).toBe("waiting");
+    });
+
+    it("lets the hiker join in the last 2 hours before the slot", () => {
+        vi.setSystemTime(new Date("2030-06-15T09:00:00Z"));
+
+        expect(join(4).status).toBe("waiting");
+    });
+
+    it("refuses once the slot has started", () => {
+        vi.setSystemTime(new Date("2030-06-15T10:00:00Z"));
+
+        expect(() => join(4)).toThrow(BadRequestError);
+    });
+
+    it("refuses with ConflictError when the hiker already has a booking in the slot", () => {
+        vi.mocked(hasBookingInSlot).mockReturnValue(true);
+
+        expect(() => join(4)).toThrow(ConflictError);
+    });
+
+    it("rejects an unknown date/time with BadRequestError", () => {
+        vi.mocked(getSlot).mockReturnValue(null);
+
+        expect(() => join(4)).toThrow(BadRequestError);
+    });
+});
+
+describe("GET /reservations — getReservations controller", () => {
+    // Slot 19:00 starts at 17:00 UTC; an offer made at 08:00 UTC ends 6 hours later, at 14:00 UTC
+    const confirmed = makeReservation([[1, 4]]);
+    const waitingRequest = makeWaiting(43, "19:00", 3);
+    const offer = makeOffered(44, "19:00", "2030-06-15T08:00:00Z", [[2, 2]]);
+
+    const byId = (id: number) => getReservations(HIKER_ID).find((r) => r.id === id);
+
+    beforeEach(() => {
+        vi.mocked(getActiveBookingsByHiker).mockReturnValue([confirmed, waitingRequest, offer]);
+    });
+
+    it("marks a waiting request as waiting, with no seats", () => {
+        expect(byId(43)).toMatchObject({ partySize: 3, seatings: [], status: "waiting" });
+    });
+
+    it("marks a pending offer as offered, with the time it expires", () => {
+        expect(byId(44)).toMatchObject({
+            partySize: 2,
+            seatings: seatsOf([2, 2]),
+            status: "offered",
+            offerExpiresAt: "2030-06-15T14:00:00Z",
+        });
+    });
+
+    it("shows a confirmed reservation without status or deadline", () => {
+        const reservation = byId(BOOKING_ID);
+
+        expect(reservation).toMatchObject({ seatings: seatsOf([1, 4]) });
+        expect(reservation).not.toHaveProperty("status");
+        expect(reservation).not.toHaveProperty("offerExpiresAt");
     });
 });
